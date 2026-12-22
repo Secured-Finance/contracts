@@ -1,4 +1,5 @@
 import { Contract } from 'ethers';
+import ProxyAdmin from 'hardhat-deploy/extendedArtifacts/ProxyAdmin.json';
 import { DeployFunction } from 'hardhat-deploy/types';
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import {
@@ -94,6 +95,13 @@ const func: DeployFunction = async function ({
     from: deployer,
     proxy: {
       owner: deployer,
+      // Use a proxy admin dedicated to the Liquidator, built from the same
+      // artifact as DefaultProxyAdmin. DefaultProxyAdmin is owned by the
+      // deployer whose key leaked on 2026-11-30.
+      viaAdminContract: {
+        name: 'LiquidatorProxyAdmin',
+        artifact: ProxyAdmin,
+      },
       execute: {
         init: {
           methodName: 'initialize',
