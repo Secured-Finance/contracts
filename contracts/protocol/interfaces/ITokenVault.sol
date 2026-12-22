@@ -44,6 +44,8 @@ interface ITokenVault {
 
     function getCoverage(address user) external view returns (uint256);
 
+    function getCoverage(address user, bool useConservativePrice) external view returns (uint256);
+
     function getTotalUnusedCollateralAmount(address user) external view returns (uint256);
 
     function getTotalCollateralAmount(

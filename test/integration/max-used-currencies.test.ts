@@ -577,7 +577,7 @@ describe('Integration Test: Used Currencies Restriction', () => {
               maturities[0],
               Side.BORROW,
               BigNumber.from('1'),
-              0,
+              borrowUnitPrice,
             ),
         ).to.be.revertedWith('TooManyExposureCurrencies');
       });
@@ -608,7 +608,13 @@ describe('Integration Test: Used Currencies Restriction', () => {
           await depositCurrency(bob, currency, orderAmount);
           await lendingMarketController
             .connect(bob)
-            .executeOrder(currency, maturities[0], Side.LEND, orderAmount, 0);
+            .executeOrder(
+              currency,
+              maturities[0],
+              Side.LEND,
+              orderAmount,
+              borrowUnitPrice,
+            );
         }
 
         const usedCurrenciesInVault = await tokenVault.getUsedCurrencies(
@@ -675,7 +681,7 @@ describe('Integration Test: Used Currencies Restriction', () => {
             maturities[0],
             Side.LEND,
             orderAmount,
-            0,
+            borrowUnitPrice,
           );
 
         // Verify that Alice now has 11 currencies in TokenVault
@@ -922,7 +928,13 @@ describe('Integration Test: Used Currencies Restriction', () => {
           await depositCurrency(bob, currency, orderAmount);
           await lendingMarketController
             .connect(bob)
-            .executeOrder(currency, maturities[0], Side.LEND, orderAmount, 0);
+            .executeOrder(
+              currency,
+              maturities[0],
+              Side.LEND,
+              orderAmount,
+              borrowUnitPrice,
+            );
         }
 
         // Verify Alice is at MAX
@@ -964,7 +976,13 @@ describe('Integration Test: Used Currencies Restriction', () => {
         await depositCurrency(dave, newCurrency, orderAmount);
         await lendingMarketController
           .connect(dave)
-          .executeOrder(newCurrency, maturities[0], Side.LEND, orderAmount, 0);
+          .executeOrder(
+            newCurrency,
+            maturities[0],
+            Side.LEND,
+            orderAmount,
+            borrowUnitPrice,
+          );
 
         // Verify ReserveFund's usedCurrencies increased and exceeds MAX_EXPOSURE_CURRENCIES
         const reserveFundCurrencies =

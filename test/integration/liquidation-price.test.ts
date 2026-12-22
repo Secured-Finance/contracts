@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { BigNumber, ContractTransaction } from 'ethers';
+import { BigNumber, BigNumberish, ContractTransaction } from 'ethers';
 import { ethers } from 'hardhat';
 
 import { Side } from '../../utils/constants';
@@ -44,14 +44,22 @@ describe('Integration Test: Liquidation valuation price', () => {
       await tokenVault.connect(user).deposit(hexETH, value, { value });
     }
 
-    await wFILToken.transfer(lender.address, amount.mul(2));
-    await wFILToken.connect(lender).approve(tokenVault.address, amount.mul(2));
-    await tokenVault.connect(lender).deposit(hexWFIL, amount.mul(2));
+    await wFILToken.transfer(lender.address, amount.mul(3));
+    await wFILToken.connect(lender).approve(tokenVault.address, amount.mul(3));
+    await tokenVault.connect(lender).deposit(hexWFIL, amount.mul(3));
 
-    const lend = () =>
+    // A book without a reference price rejects market orders, so the first fill passes a limit price.
+    const lend = (unitPrice: BigNumberish = 0) =>
       controller
         .connect(lender)
-        .executeOrder(hexWFIL, maturity, Side.LEND, amount, 0, overrides);
+        .executeOrder(
+          hexWFIL,
+          maturity,
+          Side.LEND,
+          amount,
+          unitPrice,
+          overrides,
+        );
 
     const liquidate = () =>
       controller
@@ -94,13 +102,17 @@ describe('Integration Test: Liquidation valuation price', () => {
         .connect(user)
         .executeOrder(hexWFIL, maturity, Side.BORROW, amount, unitPrice);
 
-    const setCoveredRatio = async (ratio: number) => {
+    const setCoveredRatio = async (ratio: number, scale = 1) => {
       const [collateral, debt] = await tokenVault.getCollateralDetail(
         borrower.address,
         false,
       );
+      const currentRate: BigNumber = await wFilToETHPriceFeed.latestAnswer();
       await wFilToETHPriceFeed.updateAnswer(
-        wFilToETHRate.mul(collateral).mul(PCT_DIGIT).div(debt.mul(ratio)),
+        currentRate
+          .mul(collateral)
+          .mul(PCT_DIGIT * scale)
+          .div(debt.mul(ratio)),
       );
     };
 
@@ -171,15 +183,24 @@ describe('Integration Test: Liquidation valuation price', () => {
     }
   };
 
-  it('rejects a liquidation that becomes eligible only in the next block', async () => {
+  it('limits the valuation move after a reliable fill is finalized', async () => {
     const fixture = await setup();
 
     await fixture.placeBorrow(fixture.borrower, initialPrice);
-    await fixture.lend();
+    const seed = await (await fixture.lend(initialPrice)).wait();
+    const { timestamp: seedTime } = await ethers.provider.getBlock(
+      seed.blockNumber,
+    );
+    expect(
+      (await fixture.market.getValuationReference(fixture.orderBookId))
+        .unitPrice,
+    ).to.equal(0);
     await fixture.placeBorrow(fixture.owner, movedPrice);
     await fixture.setCoveredRatio(LIQUIDATION_THRESHOLD_RATE + 100);
     await fixture.expectNoLiquidationAmount();
 
+    const observationTime = seedTime + 1800;
+    await ethers.provider.send('evm_setNextBlockTimestamp', [observationTime]);
     const { receipts } = await mineTogether(fixture.lend, fixture.liquidate);
 
     expect(receipts[0].status).to.equal(1);
@@ -190,6 +211,10 @@ describe('Integration Test: Liquidation valuation price', () => {
     expect(
       await fixture.market.getMarketUnitPrice(fixture.orderBookId),
     ).to.equal(initialPrice);
+    expect(
+      (await fixture.market.getValuationReference(fixture.orderBookId))
+        .unitPrice,
+    ).to.equal(initialPrice);
 
     await fixture.expectNoLiquidationAmount();
 
@@ -198,14 +223,120 @@ describe('Integration Test: Liquidation valuation price', () => {
     expect(
       await fixture.market.getMarketUnitPrice(fixture.orderBookId),
     ).to.equal(movedPrice);
-    expect(await fixture.liquidateStatic()).to.equal(true);
+    const reference = await fixture.market.getValuationReference(
+      fixture.orderBookId,
+    );
+    expect(reference.unitPrice).to.equal(initialPrice + 25);
+    expect(reference.observedAt).to.equal(observationTime);
+    await fixture.expectNoLiquidationAmount();
+
+    await fixture.placeBorrow(fixture.owner, movedPrice);
+    await ethers.provider.send('evm_setNextBlockTimestamp', [
+      observationTime + 7200,
+    ]);
+    const persisted = await (await fixture.lend()).wait();
+    expect(
+      await fixture.market.getValuationReference(fixture.orderBookId),
+    ).to.deep.equal(reference);
+
+    await ethers.provider.send('evm_mine', []);
+    const nextReference = await fixture.market.getValuationReference(
+      fixture.orderBookId,
+    );
+    expect(nextReference.unitPrice).to.equal(initialPrice + 25 + 50);
+    expect(nextReference.observedAt).to.equal(
+      (await ethers.provider.getBlock(persisted.blockNumber)).timestamp,
+    );
+  });
+
+  it('supports both coverage modes and defaults to conservative prices', async () => {
+    const fixture = await setup();
+    const { borrower, tokenVault } = fixture;
+
+    await fixture.placeBorrow(borrower, initialPrice);
+    await fixture.lend(initialPrice);
+    await fixture.placeBorrow(fixture.owner, movedPrice);
+    await fixture.lend();
+    await ethers.provider.send('evm_mine', []);
+
+    const [referenceCollateral, referenceUsedCollateral] =
+      await tokenVault.getCollateralDetail(borrower.address, false);
+    const [conservativeCollateral, conservativeUsedCollateral] =
+      await tokenVault.getCollateralDetail(borrower.address, true);
+
+    const referenceCoverage = await tokenVault['getCoverage(address,bool)'](
+      borrower.address,
+      false,
+    );
+    const conservativeCoverage = await tokenVault['getCoverage(address,bool)'](
+      borrower.address,
+      true,
+    );
+    const { coverage: estimatedCoverage } = await tokenVault.calculateCoverage(
+      borrower.address,
+      {
+        ccy: ethers.constants.HashZero,
+        workingLendOrdersAmount: 0,
+        claimableAmount: 0,
+        workingBorrowOrdersAmount: 0,
+        debtAmount: 0,
+        lentAmount: 0,
+        borrowedAmount: 0,
+      },
+    );
+
+    expect(referenceCoverage).to.equal(
+      referenceUsedCollateral.mul(PCT_DIGIT).div(referenceCollateral),
+    );
+    expect(conservativeCoverage).to.equal(
+      conservativeUsedCollateral.mul(PCT_DIGIT).div(conservativeCollateral),
+    );
+    expect(conservativeCoverage).to.be.gt(referenceCoverage);
+    expect(await tokenVault['getCoverage(address)'](borrower.address)).to.equal(
+      conservativeCoverage,
+    );
+    expect(estimatedCoverage).to.equal(conservativeCoverage);
+  });
+
+  it('can report the same reference coverage on either side of the rounded liquidation threshold', async () => {
+    const fixture = await setup();
+    const { borrower, tokenVault } = fixture;
+
+    await fixture.placeBorrow(borrower, initialPrice);
+    await fixture.lend(initialPrice);
+
+    const getLiquidationAmount = async () =>
+      (
+        await tokenVault.getLiquidationAmount(
+          borrower.address,
+          hexETH,
+          ethers.constants.MaxUint256,
+        )
+      ).liquidationAmount;
+    const coverageAtThreshold = BigNumber.from(PCT_DIGIT)
+      .pow(2)
+      .div(LIQUIDATION_THRESHOLD_RATE);
+
+    // 124.9975% rounds to 125.00% for liquidation, while usage truncates to 80.00%.
+    await fixture.setCoveredRatio(LIQUIDATION_THRESHOLD_RATE * 4 - 1, 4);
+    expect(
+      await tokenVault['getCoverage(address,bool)'](borrower.address, false),
+    ).to.equal(coverageAtThreshold);
+    expect(await getLiquidationAmount()).to.equal(0);
+
+    // 124.9925% rounds to 124.99% for liquidation, while usage still truncates to 80.00%.
+    await fixture.setCoveredRatio(LIQUIDATION_THRESHOLD_RATE * 4 - 3, 4);
+    expect(
+      await tokenVault['getCoverage(address,bool)'](borrower.address, false),
+    ).to.equal(coverageAtThreshold);
+    expect(await getLiquidationAmount()).to.be.gt(0);
   });
 
   it('keeps the liquidation amount and transferred FV unchanged when the live price moves', async () => {
     const fixture = await setup();
 
     await fixture.placeBorrow(fixture.borrower, initialPrice);
-    await fixture.lend();
+    await fixture.lend(initialPrice);
     await fixture.placeBorrow(fixture.owner, movedPrice);
     await fixture.setCoveredRatio(LIQUIDATION_THRESHOLD_RATE - 100);
 
@@ -246,7 +377,7 @@ describe('Integration Test: Liquidation valuation price', () => {
     ).to.equal(0);
 
     const { transactions, receipts } = await mineTogether(
-      fixture.lend,
+      () => fixture.lend(initialPrice),
       () =>
         fixture.wFilToETHPriceFeed.updateAnswer(
           wFilToETHRate.mul(3).div(2),
@@ -266,7 +397,7 @@ describe('Integration Test: Liquidation valuation price', () => {
   it('intentionally rejects a marginally collateralized liquidator after a current-block debt price increase', async () => {
     const fixture = await setup();
     await fixture.placeBorrow(fixture.borrower, initialPrice);
-    await fixture.lend();
+    await fixture.lend(initialPrice);
     await fixture.placeBorrow(fixture.owner, movedPrice);
     await fixture.setCoveredRatio(LIQUIDATION_THRESHOLD_RATE - 100);
 

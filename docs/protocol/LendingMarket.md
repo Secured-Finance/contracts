@@ -337,9 +337,9 @@ Gets the live unit price, including reliable current-block fills
 function getMarketUnitPrice(uint8 _orderBookId) external view returns (uint256)
 ```
 
-Gets the market unit price used for position valuation.
+Gets the market unit price from the latest completed block.
 
-_Excludes current-block fills once a reference price exists.
+_Excludes current-block fills once the book has market price history.
      An unpriced book uses its first reliable block price immediately._
 
 | Name | Type | Description |
@@ -348,7 +348,35 @@ _Excludes current-block fills once a reference price exists.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| [0] | uint256 | The unit price used for collateral valuation and liquidation conversion |
+| [0] | uint256 | The latest market unit price |
+
+### getValuationReference
+
+```solidity
+function getValuationReference(uint8 _orderBookId) external view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+Gets the rate-limited price and the timestamp of its latest observation.
+
+_A zero price means there is no valuation reference yet._
+
+### getRollPriceReference
+
+```solidity
+function getRollPriceReference(uint8 _orderBookId) external view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+Gets the valuation reference and observation timestamp for the book's scheduled roll.
+
+_Returns zero if the book has no roll cutoff or had no reference before the cutoff._
+
+### migrateValuationReference
+
+```solidity
+function migrateValuationReference(uint8 _orderBookId, uint48 _rollCutoff) external
+```
+
+_Temporary entry point used by the controller to migrate existing order books._
 
 ### getLastOrderTimestamp
 
@@ -389,7 +417,7 @@ Gets the block unit price history
 function getBlockUnitPriceAverage(uint8 _orderBookId, uint256 _count) external view returns (uint256)
 ```
 
-Gets the block unit price average.
+Gets the block unit price average, excluding current-block fills.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |

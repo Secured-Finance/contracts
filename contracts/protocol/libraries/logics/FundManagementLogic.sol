@@ -35,6 +35,12 @@ library FundManagementLogic {
     uint256 public constant BASE_MIN_DEBT_UNIT_PRICE = 9600;
     uint256 public constant MAX_EXPOSURE_CURRENCIES = 5;
 
+    enum PriceMode {
+        Market,
+        Reference,
+        Conservative
+    }
+
     error NotRedemptionPeriod();
     error NotRepaymentPeriod();
     error NoRedemptionAmount();
@@ -78,10 +84,11 @@ library FundManagementLogic {
         uint8 defaultOrderBookId;
         uint256[] maturities;
         int256 presentValueOfDefaultMarket;
+        int256 futureValueOfDefaultMarket;
         ILendingMarket market;
         IFutureValueVault futureValueVault;
         uint256 minDebtUnitPrice;
-        bool useConservativePrice;
+        PriceMode priceMode;
     }
 
     struct PositionFunds {
@@ -429,6 +436,23 @@ library FundManagementLogic {
         uint256 _minDebtUnitPrice,
         bool _useConservativePrice
     ) public view returns (ActualFunds memory actualFunds) {
+        return
+            _getActualFunds(
+                _ccy,
+                _maturity,
+                _user,
+                _minDebtUnitPrice,
+                _useConservativePrice ? PriceMode.Conservative : PriceMode.Reference
+            );
+    }
+
+    function _getActualFunds(
+        bytes32 _ccy,
+        uint256 _maturity,
+        address _user,
+        uint256 _minDebtUnitPrice,
+        PriceMode _priceMode
+    ) private view returns (ActualFunds memory actualFunds) {
         uint8[] memory orderBookIdList = Storage.slot().orderBookIdLists[_ccy];
 
         // Return empty funds if no order book exists for this currency
@@ -441,7 +465,7 @@ library FundManagementLogic {
         vars.futureValueVault = IFutureValueVault(Storage.slot().futureValueVaults[_ccy]);
         vars.defaultOrderBookId = orderBookIdList[0];
         vars.minDebtUnitPrice = _minDebtUnitPrice;
-        vars.useConservativePrice = _useConservativePrice;
+        vars.priceMode = _priceMode;
 
         if (_maturity == 0) {
             vars.isTotal = true;
@@ -489,6 +513,7 @@ library FundManagementLogic {
 
                     if (isDefaultMarket) {
                         vars.presentValueOfDefaultMarket = presentValue;
+                        vars.futureValueOfDefaultMarket = positionFunds.futureValue;
                     }
 
                     if (presentValue > 0) {
@@ -532,13 +557,15 @@ library FundManagementLogic {
                 actualFunds.genesisValue
             );
 
-            uint256 unitPrice = getUnitPriceForValuation(
+            uint256 unitPrice = _getUnitPrice(
                 vars.market,
-                vars.useConservativePrice,
+                vars.priceMode,
                 vars.defaultOrderBookId,
                 futureValue >= 0
             );
-            uint256 defaultOrderBookMinDebtUnitPrice = futureValue < 0 && vars.minDebtUnitPrice != 0
+            int256 defaultMarketFutureValue = vars.futureValueOfDefaultMarket;
+            uint256 minDebtUnitPrice = (futureValue < 0 || defaultMarketFutureValue < 0) &&
+                vars.minDebtUnitPrice != 0
                 ? getCurrentMinDebtUnitPrice(
                     vars.market.getMaturity(vars.defaultOrderBookId),
                     vars.minDebtUnitPrice
@@ -548,34 +575,48 @@ library FundManagementLogic {
             int256 presentValue = _calculatePVFromFVWithMinDebtUnitPrice(
                 futureValue,
                 unitPrice,
-                defaultOrderBookMinDebtUnitPrice
+                futureValue < 0 ? minDebtUnitPrice : 0
             );
 
+            // Preserve the individual PVs used for position reporting and tokenization.
             actualFunds.presentValue += presentValue;
             actualFunds.genesisValueInPV = presentValue;
 
-            // Add GV to the claimable amount or debt amount.
-            // Before that, offset the present value of the default market and the genesis value in addition.
-            if (presentValue > 0) {
-                if (vars.presentValueOfDefaultMarket < 0) {
-                    int256 offsetAmount = presentValue > -vars.presentValueOfDefaultMarket
-                        ? -vars.presentValueOfDefaultMarket
-                        : presentValue;
-                    actualFunds.debtAmount -= (offsetAmount).toUint256();
-                    presentValue -= offsetAmount;
+            // Replace the book's contribution with the PV of the net exposure when the legs offset.
+            if (
+                (futureValue > 0 && defaultMarketFutureValue < 0) ||
+                (futureValue < 0 && defaultMarketFutureValue > 0)
+            ) {
+                int256 defaultMarketPresentValue = vars.presentValueOfDefaultMarket;
+                if (defaultMarketPresentValue > 0) {
+                    actualFunds.claimableAmount -= defaultMarketPresentValue.toUint256();
+                } else if (defaultMarketPresentValue < 0) {
+                    actualFunds.debtAmount -= (-defaultMarketPresentValue).toUint256();
                 }
 
+                int256 netFutureValue = futureValue + defaultMarketFutureValue;
+                if (
+                    vars.priceMode == PriceMode.Conservative &&
+                    netFutureValue != 0 &&
+                    (netFutureValue < 0) != (futureValue < 0)
+                ) {
+                    unitPrice = _getUnitPrice(
+                        vars.market,
+                        vars.priceMode,
+                        vars.defaultOrderBookId,
+                        netFutureValue > 0
+                    );
+                }
+                presentValue = _calculatePVFromFVWithMinDebtUnitPrice(
+                    netFutureValue,
+                    unitPrice,
+                    netFutureValue < 0 ? minDebtUnitPrice : 0
+                );
+            }
+
+            if (presentValue > 0) {
                 actualFunds.claimableAmount += presentValue.toUint256();
             } else if (presentValue < 0) {
-                if (vars.presentValueOfDefaultMarket > 0) {
-                    int256 offsetAmount = -presentValue > vars.presentValueOfDefaultMarket
-                        ? vars.presentValueOfDefaultMarket
-                        : -presentValue;
-
-                    actualFunds.claimableAmount -= (offsetAmount).toUint256();
-                    presentValue += offsetAmount;
-                }
-
                 actualFunds.debtAmount += (-presentValue).toUint256();
             }
 
@@ -989,20 +1030,15 @@ library FundManagementLogic {
             return funds;
         }
 
-        if (!vars.isTotal) {
-            // A single-maturity query exposes FV only for the queried maturity. A default-market
-            // query also visits other maturities to collect order amounts and rolled GV, so exclude
-            // unrolled positions that still belong to those maturities.
-            if (vars.isDefaultMarket && !isDefaultMarket) {
-                return funds;
-            }
+        // A default-market query also visits other maturities to collect order amounts and rolled GV.
+        if (!vars.isTotal && vars.isDefaultMarket && !isDefaultMarket) return funds;
 
-            funds.futureValue = netFutureValue;
-        }
-
-        uint256 unitPrice = getUnitPriceForValuation(
+        // For total valuation, keep the default market's FV so it can be offset
+        // against the rolled position's FV at the same maturity.
+        funds.futureValue = netFutureValue;
+        uint256 unitPrice = _getUnitPrice(
             vars.market,
-            vars.useConservativePrice,
+            vars.priceMode,
             currentOrderBookId,
             netFutureValue >= 0
         );
@@ -1022,9 +1058,9 @@ library FundManagementLogic {
         IGenesisValueVault genesisValueVault = AddressResolverLib.genesisValueVault();
 
         if (genesisValueVault.getAutoRollLog(_ccy, _fromMaturity).unitPrice == 0) {
-            uint256 fromUnitPrice = getUnitPriceForValuation(
+            uint256 fromUnitPrice = _getUnitPrice(
                 vars.market,
-                vars.useConservativePrice,
+                vars.priceMode,
                 Storage.slot().maturityOrderBookIds[_ccy][_fromMaturity],
                 _fromFutureValue >= 0
             );
@@ -1045,9 +1081,9 @@ library FundManagementLogic {
                 0,
                 _fromFutureValue
             );
-            uint256 destinationUnitPrice = getUnitPriceForValuation(
+            uint256 destinationUnitPrice = _getUnitPrice(
                 vars.market,
-                vars.useConservativePrice,
+                vars.priceMode,
                 vars.defaultOrderBookId,
                 convertedFutureValue >= 0
             );
@@ -1068,16 +1104,18 @@ library FundManagementLogic {
         }
     }
 
-    function calculatePVFromFV(
+    /// @notice Converts FV to PV using the valuation reference for the given maturity.
+    /// @dev Uses the market unit price if the reference is unset, and par if both are unavailable.
+    function calculatePVFromFVAtReferencePrice(
         bytes32 _ccy,
         uint256 _maturity,
         int256 _futureValue
     ) public view returns (int256 presentValue) {
-        presentValue = _calculatePVFromFV(
+        uint256 unitPrice = _getReferenceUnitPrice(
             ILendingMarket(Storage.slot().lendingMarkets[_ccy]),
-            Storage.slot().maturityOrderBookIds[_ccy][_maturity],
-            _futureValue
+            Storage.slot().maturityOrderBookIds[_ccy][_maturity]
         );
+        presentValue = _calculatePVFromFV(_futureValue, unitPrice);
     }
 
     /// @param _useConservativePrice Use the less favorable of the valuation and live prices.
@@ -1159,7 +1197,8 @@ library FundManagementLogic {
     }
 
     function _resetFundsPerCurrency(bytes32 _ccy, address _user) internal returns (int256 amount) {
-        amount = getActualFunds(_ccy, 0, _user, 0, false).presentValue;
+        // Emergency settlement continues to value positions at the market unit price.
+        amount = _getActualFunds(_ccy, 0, _user, 0, PriceMode.Market).presentValue;
 
         uint256[] memory maturities = Storage.slot().usedMaturities[_ccy][_user].values();
         for (uint256 j; j < maturities.length; j++) {
@@ -1213,7 +1252,7 @@ library FundManagementLogic {
     }
 
     /**
-     * @notice Selects the standard price, or the adverse price for a lending or borrowing position.
+     * @notice Selects the valuation reference, or the adverse price for a lending or borrowing position.
      * @dev Returns zero if neither price exists; callers retain their own unpriced-book fallback.
      */
     function getUnitPriceForValuation(
@@ -1222,31 +1261,45 @@ library FundManagementLogic {
         uint8 _orderBookId,
         bool _isLend
     ) public view returns (uint256) {
-        if (!_useConservativePrice) {
-            return _market.getMarketUnitPrice(_orderBookId);
-        } else {
-            uint256 referencePrice = _market.getMarketUnitPrice(_orderBookId);
-            uint256 liveUnitPrice = _market.getLiveUnitPrice(_orderBookId);
-
-            // A zero value means no price exists for that source. Use the available price.
-            if (referencePrice == 0) return liveUnitPrice;
-            if (liveUnitPrice == 0) return referencePrice;
-
-            // For risk-increasing actions, value claims at the lower price and debts at the higher price.
-            return
+        return
+            _getUnitPrice(
+                _market,
+                _useConservativePrice ? PriceMode.Conservative : PriceMode.Reference,
+                _orderBookId,
                 _isLend
-                    ? (referencePrice < liveUnitPrice ? referencePrice : liveUnitPrice)
-                    : (referencePrice > liveUnitPrice ? referencePrice : liveUnitPrice);
-        }
+            );
     }
 
-    function _calculatePVFromFV(
+    function _getUnitPrice(
         ILendingMarket _market,
+        PriceMode _priceMode,
         uint8 _orderBookId,
-        int256 _futureValue
-    ) internal view returns (int256 presentValue) {
-        uint256 unitPrice = _market.getMarketUnitPrice(_orderBookId);
-        presentValue = _calculatePVFromFV(_futureValue, unitPrice);
+        bool _isLend
+    ) private view returns (uint256) {
+        if (_priceMode == PriceMode.Market) {
+            return _market.getMarketUnitPrice(_orderBookId);
+        }
+
+        uint256 referencePrice = _getReferenceUnitPrice(_market, _orderBookId);
+        if (_priceMode == PriceMode.Reference) return referencePrice;
+
+        uint256 liveUnitPrice = _market.getLiveUnitPrice(_orderBookId);
+        if (referencePrice == 0) return liveUnitPrice;
+        if (liveUnitPrice == 0) return referencePrice;
+
+        // For risk-increasing actions, value claims at the lower price and debts at the higher price.
+        return
+            _isLend
+                ? (referencePrice < liveUnitPrice ? referencePrice : liveUnitPrice)
+                : (referencePrice > liveUnitPrice ? referencePrice : liveUnitPrice);
+    }
+
+    function _getReferenceUnitPrice(
+        ILendingMarket _market,
+        uint8 _orderBookId
+    ) private view returns (uint256 unitPrice) {
+        (unitPrice, ) = _market.getValuationReference(_orderBookId);
+        if (unitPrice == 0) unitPrice = _market.getMarketUnitPrice(_orderBookId);
     }
 
     function _calculatePVFromFV(

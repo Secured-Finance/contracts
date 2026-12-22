@@ -315,7 +315,7 @@ describe('Integration Test: Order Book', async () => {
             filMaturities[0],
             Side.BORROW,
             orderAmount,
-            '0',
+            '9600',
           );
 
         const { timestamp } = await ethers.provider.getBlock(blockHash);
@@ -997,7 +997,9 @@ describe('Integration Test: Order Book', async () => {
       });
 
       it('Fill an order on the ETH market(2)', async () => {
-        expect(await tokenVault.getCoverage(bob.address)).to.equal('0');
+        expect(await tokenVault['getCoverage(address)'](bob.address)).to.equal(
+          '0',
+        );
 
         await lendingMarketController
           .connect(bob)
@@ -1009,7 +1011,9 @@ describe('Integration Test: Order Book', async () => {
             '9600',
           );
 
-        expect(await tokenVault.getCoverage(bob.address)).to.equal('8000');
+        expect(await tokenVault['getCoverage(address)'](bob.address)).to.equal(
+          '8000',
+        );
 
         const bobFundsBefore = await lendingMarketController.calculateFunds(
           hexETH,
@@ -1031,7 +1035,7 @@ describe('Integration Test: Order Book', async () => {
             ethMaturities[1],
             Side.LEND,
             orderAmount2,
-            '0',
+            '9600',
             { value: orderAmount2 },
           );
 
@@ -1070,7 +1074,9 @@ describe('Integration Test: Order Book', async () => {
           .mul(PCT_DIGIT)
           .div(calculateFutureValue(orderAmount2, '8000').add(orderAmount2));
 
-        expect(await tokenVault.getCoverage(bob.address)).to.equal(bobCoverage);
+        expect(await tokenVault['getCoverage(address)'](bob.address)).to.equal(
+          bobCoverage,
+        );
       });
     });
 
@@ -1442,7 +1448,7 @@ describe('Integration Test: Order Book', async () => {
             filMaturities[1],
             Side.LEND,
             orderAmount.div(2),
-            '0',
+            '9600',
           );
 
         const { timestamp } = await ethers.provider.getBlock(blockHash);
@@ -2158,7 +2164,9 @@ describe('Integration Test: Order Book', async () => {
         const unusedCollateralInETH = await currencyController[
           'convertFromBaseCurrency(bytes32,uint256)'
         ](hexETH, unusedCollateral);
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(
           unusedCollateralInETH.sub(depositAmountInETH.sub(orderAmountInETH)),
@@ -2184,7 +2192,9 @@ describe('Integration Test: Order Book', async () => {
         const unusedCollateralInETH = await currencyController[
           'convertFromBaseCurrency(bytes32,uint256)'
         ](hexETH, unusedCollateral);
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(unusedCollateralInETH).to.equal(depositAmountInETH);
         expect(coverage).to.equal('0');
@@ -2254,7 +2264,9 @@ describe('Integration Test: Order Book', async () => {
           );
         const unusedCollateral =
           await tokenVault.getTotalUnusedCollateralAmount(alice.address);
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(totalCollateralAmountBefore).to.equal(
           totalCollateralAmountAfter,
@@ -2281,7 +2293,9 @@ describe('Integration Test: Order Book', async () => {
           alice.address,
           hexWFIL,
         );
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(filDepositAmount).to.equal(orderAmountInFIL);
         expect(coverage).to.equal('0');

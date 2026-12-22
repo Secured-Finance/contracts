@@ -267,14 +267,38 @@ contract LendingMarket is ILendingMarket, MixinAddressResolver, Pausable, Proxya
     }
 
     /**
-     * @notice Gets the market unit price used for position valuation.
-     * @dev Excludes current-block fills once a reference price exists.
+     * @notice Gets the market unit price from the latest completed block.
+     * @dev Excludes current-block fills once the book has market price history.
      *      An unpriced book uses its first reliable block price immediately.
      * @param _orderBookId The order book id
-     * @return The unit price used for collateral valuation and liquidation conversion
+     * @return The latest market unit price
      */
     function getMarketUnitPrice(uint8 _orderBookId) external view override returns (uint256) {
         return OrderBookLogic.getMarketUnitPrice(_orderBookId, false);
+    }
+
+    /// @notice Gets the rate-limited price and the timestamp of its latest observation.
+    /// @dev A zero price means there is no valuation reference yet.
+    function getValuationReference(
+        uint8 _orderBookId
+    ) external view override returns (uint256 unitPrice, uint48 observedAt) {
+        return OrderBookLogic.getValuationReference(_orderBookId);
+    }
+
+    /// @notice Gets the valuation reference and observation timestamp for the book's scheduled roll.
+    /// @dev Returns zero if the book has no roll cutoff or had no reference before the cutoff.
+    function getRollPriceReference(
+        uint8 _orderBookId
+    ) external view override returns (uint256 unitPrice, uint48 observedAt) {
+        return OrderBookLogic.getRollPriceReference(_orderBookId);
+    }
+
+    /// @dev Temporary entry point used by the controller to migrate existing order books.
+    function migrateValuationReference(
+        uint8 _orderBookId,
+        uint48 _rollCutoff
+    ) external override whenPaused onlyLendingMarketController {
+        OrderBookLogic.migrateValuationReference(_orderBookId, _rollCutoff);
     }
 
     /**
@@ -299,7 +323,7 @@ contract LendingMarket is ILendingMarket, MixinAddressResolver, Pausable, Proxya
     }
 
     /**
-     * @notice Gets the block unit price average.
+     * @notice Gets the block unit price average, excluding current-block fills.
      * @param _orderBookId The order book id
      * @param _count Count of data used for averaging
      * @return The block unit price average

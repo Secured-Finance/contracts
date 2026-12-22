@@ -413,7 +413,7 @@ describe('LendingMarketController - Terminations', () => {
             maturities[0],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -511,7 +511,7 @@ describe('LendingMarketController - Terminations', () => {
             maturities[0],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -639,7 +639,7 @@ describe('LendingMarketController - Terminations', () => {
             maturities[0],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -738,7 +738,7 @@ describe('LendingMarketController - Terminations', () => {
             maturities[0],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -785,7 +785,7 @@ describe('LendingMarketController - Terminations', () => {
             maturities[0],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 

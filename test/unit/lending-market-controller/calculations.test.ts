@@ -506,6 +506,20 @@ describe('LendingMarketController - Calculations', () => {
 
     for (const condition of conditions) {
       it(condition.title, async () => {
+        if (new Set(condition.orders.map(({ side }) => side)).size === 1) {
+          // Seed a reference for FV estimates when the fixture has no crossing orders.
+          for (const side of [Side.LEND, Side.BORROW]) {
+            await lendingMarketControllerProxy.executeOrder(
+              targetCurrency,
+              maturities[0],
+              side,
+              '10000000000000000',
+              '9500',
+            );
+          }
+          await ethers.provider.send('evm_mine', []);
+        }
+
         for (const order of condition.orders) {
           await lendingMarketControllerProxy
             .connect(owner)

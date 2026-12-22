@@ -18,7 +18,10 @@ import {
   ORDER_FEE_RATE,
   SECONDS_IN_YEAR,
 } from '../../common/constants';
-import { calculateFutureValue } from '../../common/orders';
+import {
+  calculateFutureValue,
+  calculatePresentValue,
+} from '../../common/orders';
 import { deployContracts } from './utils';
 
 // libraries
@@ -504,18 +507,6 @@ describe('LendingMarketController - Operations', () => {
 
         await lendingMarketControllerProxy.updateMinDebtUnitPrice(
           targetCurrency,
-          0,
-        );
-        expect(
-          await lendingMarketControllerProxy.getMinDebtUnitPriceAt(
-            targetCurrency,
-            referenceTimestamp + SECONDS_IN_YEAR,
-            referenceTimestamp,
-          ),
-        ).to.equal(0);
-
-        await lendingMarketControllerProxy.updateMinDebtUnitPrice(
-          targetCurrency,
           BASE_MIN_DEBT_UNIT_PRICE,
         );
         expect(
@@ -873,6 +864,15 @@ describe('LendingMarketController - Operations', () => {
           ),
         ).revertedWith('InvalidMinDebtUnitPrice');
       });
+
+      it('Fail to update the min debt unit price to zero', async () => {
+        await expect(
+          lendingMarketControllerProxy.updateMinDebtUnitPrice(
+            targetCurrency,
+            0,
+          ),
+        ).revertedWith('InvalidMinDebtUnitPrice');
+      });
     });
 
     describe('Order unit price ranges', async () => {
@@ -1116,22 +1116,14 @@ describe('LendingMarketController - Operations', () => {
       });
 
       it('Clamps fallback and market-price ranges to valid unit price boundaries', async () => {
-        await lendingMarketControllerProxy.updateMinDebtUnitPrice(
-          targetCurrency,
-          0,
-        );
-        const zeroMinDebtRange =
-          await lendingMarketControllerProxy.getOrderUnitPriceRange(
+        // The min debt unit price cannot be disabled (0), so the fallback range is always bounded.
+        await expect(
+          lendingMarketControllerProxy.updateMinDebtUnitPrice(
             targetCurrency,
-            maturities[0],
-          );
-        expect(zeroMinDebtRange.referenceUnitPrice).to.equal(0);
-        expect(zeroMinDebtRange.minLendUnitPrice).to.equal(1);
-        expect(zeroMinDebtRange.maxLendUnitPrice).to.equal(10000);
-        expect(zeroMinDebtRange.minBorrowUnitPrice).to.equal(1);
-        expect(zeroMinDebtRange.maxBorrowUnitPrice).to.equal(10000);
+            0,
+          ),
+        ).revertedWith('InvalidMinDebtUnitPrice');
 
-        // When min debt price is disabled, high unit price orders (e.g., 9600 for ~1% APR) should be accepted
         await lendingMarketControllerProxy
           .connect(alice)
           .executeOrder(
@@ -1502,6 +1494,10 @@ describe('LendingMarketController - Operations', () => {
           );
 
         // Move the live price in one block with an unrelated trade.
+        const { timestamp } = await ethers.provider.getBlock('latest');
+        await ethers.provider.send('evm_setNextBlockTimestamp', [
+          timestamp + 1800,
+        ]);
         await ethers.provider.send('evm_setAutomine', [false]);
         try {
           const lendTx = await lendingMarketControllerProxy
@@ -1546,7 +1542,7 @@ describe('LendingMarketController - Operations', () => {
         expect(debtInManipulationBlock).to.equal(debtBefore);
         expect(displayedPVInManipulationBlock).to.equal(displayedPVBefore);
 
-        // The completed block becomes eligible for valuation in the following block.
+        // The completed block moves valuation only part of the way to the live price.
         await ethers.provider.send('evm_mine', []);
         const debtAfter = (
           await lendingMarketControllerProxy.calculateFunds(
@@ -1556,6 +1552,9 @@ describe('LendingMarketController - Operations', () => {
           )
         ).debtAmount;
         expect(debtAfter).to.be.gt(debtBefore);
+        expect(debtAfter).to.be.lt(
+          debtBefore.mul(currentBlockUnitPrice).div(establishedUnitPrice),
+        );
       });
 
       it('Apply the source maturity debt floor when aggregating a non-default market position', async () => {
@@ -2066,7 +2065,7 @@ describe('LendingMarketController - Operations', () => {
             maturities[0],
             Side.LEND,
             '30000000000000000',
-            '0',
+            '9500',
           );
 
         await lendingMarketControllerProxy
@@ -2104,7 +2103,22 @@ describe('LendingMarketController - Operations', () => {
         ).to.lte(1);
         expect(aliceFunds.borrowedAmount).to.equal('30000000000000000');
 
-        expect(bobFunds.claimableAmount).to.equal('100000000000000000');
+        const market = await lendingMarketControllerProxy
+          .getLendingMarket(targetCurrency)
+          .then((address) => ethers.getContractAt('LendingMarket', address));
+        const { unitPrice } = await market.getValuationReference(
+          orderBookIds[0],
+        );
+        const { futureValue } = await lendingMarketControllerProxy.getPosition(
+          targetCurrency,
+          maturities[0],
+          bob.address,
+        );
+        expect(unitPrice).to.be.gt(9450);
+        expect(unitPrice).to.be.lte(9500);
+        expect(bobFunds.claimableAmount).to.equal(
+          calculatePresentValue(futureValue, unitPrice),
+        );
         expect(bobFunds.lentAmount).to.equal('100000000000000000');
       });
     });

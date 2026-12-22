@@ -188,6 +188,12 @@ function _getWithdrawableZCTokenAmount(bytes32 _ccy, uint256 _maturity, address 
 function _getWithdrawableZCPerpetualTokenAmount(bytes32 _ccy, address _user) internal view returns (uint256 amount)
 ```
 
+### _getWithdrawableZCFutureValue
+
+```solidity
+function _getWithdrawableZCFutureValue(bytes32 _ccy, uint256 _maturity, uint256 _collateralLimitInPV, int256 _netFutureValue, int256 _positionFutureValue, int256 _positionPresentValue) private view returns (uint256)
+```
+
 ### _getZCWithdrawalCollateralLimitInPV
 
 ```solidity

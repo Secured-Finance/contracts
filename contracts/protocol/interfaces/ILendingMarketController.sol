@@ -234,6 +234,8 @@ interface ILendingMarketController {
 
     function createOrderBook(bytes32 ccy, uint256 openingDate, uint256 preOpeningDate) external;
 
+    function migrateValuationReferences(bytes32 ccy) external;
+
     function executeOrder(
         bytes32 ccy,
         uint256 maturity,

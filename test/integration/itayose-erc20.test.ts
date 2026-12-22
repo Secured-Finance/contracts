@@ -172,7 +172,7 @@ describe('Integration Test: Itayose (ERC20)', async () => {
             maturities[0],
             Side.LEND,
             orderAmountInFIL,
-            8000,
+            9600,
             deadline,
             sig.v,
             sig.r,
@@ -188,7 +188,7 @@ describe('Integration Test: Itayose (ERC20)', async () => {
             maturities[0],
             Side.BORROW,
             orderAmountInFIL,
-            0,
+            9600,
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 

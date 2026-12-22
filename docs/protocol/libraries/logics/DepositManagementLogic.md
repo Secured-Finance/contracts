@@ -80,7 +80,7 @@ function getCollateralAmount(address _user, bytes32 _ccy) public view returns (u
 ### getCoverage
 
 ```solidity
-function getCoverage(address _user) external view returns (uint256 coverage)
+function getCoverage(address _user, bool _useConservativePrice) external view returns (uint256 coverage)
 ```
 
 ### getTotalUnusedCollateralAmount
@@ -99,6 +99,12 @@ function getBorrowableAmount(address _user, bytes32 _ccy) external view returns 
 
 ```solidity
 function calculateCoverage(address _user, struct ILendingMarketController.AdditionalFunds _additionalFunds) public view returns (uint256 coverage, bool isInsufficientDepositAmount)
+```
+
+### _calculateCollateralUsage
+
+```solidity
+function _calculateCollateralUsage(uint256 _totalCollateral, uint256 _totalUsedCollateral) private pure returns (uint256)
 ```
 
 ### _calculateCollateral

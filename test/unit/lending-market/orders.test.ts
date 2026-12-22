@@ -124,6 +124,8 @@ describe('LendingMarket - Orders', () => {
         marketUnitPrice,
       );
 
+      // The average makes reliable fills available from the next block.
+      await ethers.provider.send('evm_mine', []);
       expect(
         await lendingMarket.getBlockUnitPriceAverage(currentOrderBookId, 5),
       ).to.equal(blockUnitPriceAverage);
@@ -150,6 +152,9 @@ describe('LendingMarket - Orders', () => {
         'BlockUnitPriceHistoryUpdated',
       );
 
+      expect(
+        await lendingMarket.getBlockUnitPriceAverage(currentOrderBookId, 5),
+      ).to.equal(0);
       await checkBlockUnitPrice('8000', '8000');
       await checkBlockUnitPriceHistory(['8000']);
 
@@ -169,7 +174,12 @@ describe('LendingMarket - Orders', () => {
       const tx1 = await fillOrder('100000000000000', '8000');
       const tx2 = await fillOrder('200000000000000', '9000');
 
-      await checkBlockUnitPrice('0', '0');
+      expect(await lendingMarket.getLiveUnitPrice(currentOrderBookId)).to.equal(
+        0,
+      );
+      expect(
+        await lendingMarket.getBlockUnitPriceAverage(currentOrderBookId, 5),
+      ).to.equal(0);
 
       await ethers.provider.send('evm_mine', []);
 
@@ -183,6 +193,9 @@ describe('LendingMarket - Orders', () => {
         'BlockUnitPriceHistoryUpdated',
       );
 
+      expect(
+        await lendingMarket.getBlockUnitPriceAverage(currentOrderBookId, 5),
+      ).to.equal(0);
       await checkBlockUnitPrice('8640', '8640');
       await checkBlockUnitPriceHistory(['8640']);
     });
@@ -206,8 +219,14 @@ describe('LendingMarket - Orders', () => {
       expect(
         await lendingMarket.getMarketUnitPrice(currentOrderBookId),
       ).to.equal('8000');
+      expect(
+        await lendingMarket.getBlockUnitPriceAverage(currentOrderBookId, 5),
+      ).to.equal('8000');
 
       await ethers.provider.send('evm_mine', []);
+      expect(
+        await lendingMarket.getBlockUnitPriceAverage(currentOrderBookId, 5),
+      ).to.equal('8500');
 
       expect(
         await lendingMarket.getMarketUnitPrice(currentOrderBookId),
@@ -321,6 +340,29 @@ describe('LendingMarket - Orders', () => {
       const openingDate = moment(timestamp * 1000).unix();
 
       currentOrderBookId = await deployOrderBook(maturity, openingDate);
+    });
+
+    it('Rejects market orders and unwinds without a reference price at the market layer', async () => {
+      for (const side of [Side.LEND, Side.BORROW]) {
+        await expect(
+          lendingMarketCaller.executeOrder(
+            targetCurrency,
+            currentOrderBookId,
+            side,
+            '100000',
+            0,
+          ),
+        ).to.be.revertedWith('MarketOrderNotAllowed');
+
+        await expect(
+          lendingMarketCaller.unwindPosition(
+            targetCurrency,
+            currentOrderBookId,
+            side,
+            '100000',
+          ),
+        ).to.be.revertedWith('MarketOrderNotAllowed');
+      }
     });
 
     it('Fail to create a order due to the matured order book', async () => {

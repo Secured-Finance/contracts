@@ -74,6 +74,33 @@ describe('Integration Test: Calculations', async () => {
       before(async () => {
         [alice, bob] = await getUsers(2);
         ethMaturities = await lendingMarketController.getMaturities(hexETH);
+
+        // Establish a reference before comparing executable PV and FV estimates.
+        const [lender, borrower] = await getUsers(2);
+        const seedAmount = ethers.utils.parseEther('0.01');
+        await tokenVault.connect(borrower).deposit(hexETH, seedAmount.mul(10), {
+          value: seedAmount.mul(10),
+        });
+        await lendingMarketController
+          .connect(lender)
+          .depositAndExecuteOrder(
+            hexETH,
+            ethMaturities[0],
+            Side.LEND,
+            seedAmount,
+            9600,
+            { value: seedAmount },
+          );
+        await lendingMarketController
+          .connect(borrower)
+          .executeOrder(
+            hexETH,
+            ethMaturities[0],
+            Side.BORROW,
+            seedAmount,
+            9600,
+          );
+        await ethers.provider.send('evm_mine', []);
       });
 
       after(async () => {
@@ -229,7 +256,9 @@ describe('Integration Test: Calculations', async () => {
             alice.address,
           );
 
-        const aliceCoverage = await tokenVault.getCoverage(alice.address);
+        const aliceCoverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(limitOrderEstimation.filledAmount).to.equal(orderAmount);
         expect(
@@ -505,7 +534,9 @@ describe('Integration Test: Calculations', async () => {
             alice.address,
           );
 
-        const aliceCoverage = await tokenVault.getCoverage(alice.address);
+        const aliceCoverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(limitOrderEstimation.filledAmount).to.equal(orderAmount);
         expect(
@@ -650,7 +681,9 @@ describe('Integration Test: Calculations', async () => {
             '9600',
           );
 
-        const aliceCoverage = await tokenVault.getCoverage(alice.address);
+        const aliceCoverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(estimation.filledAmount).to.equal(0);
         expect(estimation.placedAmount).to.equal(orderAmount);
@@ -750,7 +783,9 @@ describe('Integration Test: Calculations', async () => {
             orderUnitPrice,
           );
 
-        const aliceCoverage = await tokenVault.getCoverage(alice.address);
+        const aliceCoverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
         const adjustedPV = orderAmount
           .mul(currentMinDebtUnitPrice)
           .div(orderUnitPrice);
@@ -822,7 +857,9 @@ describe('Integration Test: Calculations', async () => {
             '9600',
           );
 
-        const aliceCoverage = await tokenVault.getCoverage(alice.address);
+        const aliceCoverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(estimation.filledAmount).to.equal(0);
         expect(estimation.filledAmountInFV).to.equal(0);
@@ -927,7 +964,9 @@ describe('Integration Test: Calculations', async () => {
             alice.address,
           );
 
-        const aliceCoverage = await tokenVault.getCoverage(alice.address);
+        const aliceCoverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(limitOrderEstimation.filledAmount).to.equal(orderAmount);
         expect(

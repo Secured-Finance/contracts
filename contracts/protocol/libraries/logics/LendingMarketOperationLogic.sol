@@ -35,6 +35,7 @@ library LendingMarketOperationLogic {
     uint8 public constant ZC_TOKEN_BASE_DECIMALS = 26;
     uint256 public constant PRE_ORDER_BASE_PERIOD = 7 days;
     uint256 public constant UNIT_PRICE_RANGE = 1000;
+    uint256 private constant AUTO_ROLL_REFERENCE_BAND = 100;
 
     error InvalidCompoundFactor();
     error InvalidCurrency();
@@ -49,6 +50,7 @@ library LendingMarketOperationLogic {
     error NotEnoughOrderBooks();
     error AlreadyZCTokenExists(address tokenAddress);
     error InvalidMaturity(uint256 maturity);
+    error InvalidValuationReferenceSeeds();
 
     event LendingMarketInitialized(
         bytes32 indexed ccy,
@@ -158,7 +160,7 @@ library LendingMarketOperationLogic {
     }
 
     function updateMinDebtUnitPrice(bytes32 _ccy, uint256 _minDebtUnitPrice) public {
-        if (_minDebtUnitPrice > Constants.PRICE_DIGIT) {
+        if (_minDebtUnitPrice == 0 || _minDebtUnitPrice > Constants.PRICE_DIGIT) {
             revert InvalidMinDebtUnitPrice();
         }
 
@@ -412,6 +414,22 @@ library LendingMarketOperationLogic {
         emit OrderBookCreated(_ccy, orderBookId, _openingDate, _preOpeningDate, newMaturity);
     }
 
+    function migrateValuationReferences(bytes32 _ccy) external {
+        uint8[] memory orderBookIds = Storage.slot().orderBookIdLists[_ccy];
+        if (orderBookIds.length == 0) revert InvalidValuationReferenceSeeds();
+
+        ILendingMarket market = ILendingMarket(Storage.slot().lendingMarkets[_ccy]);
+        uint256[] memory maturities = market.getMaturities(orderBookIds);
+        uint48 rollCutoff;
+        for (uint256 i; i < orderBookIds.length; i++) {
+            if (maturities[i] > block.timestamp) {
+                market.migrateValuationReference(orderBookIds[i], rollCutoff);
+            }
+            // A matured book can still be the source of the next roll.
+            rollCutoff = maturities[i].toUint48();
+        }
+    }
+
     function executeItayoseCall(bytes32 _ccy, uint256 _maturity) external {
         ILendingMarket market = ILendingMarket(Storage.slot().lendingMarkets[_ccy]);
         uint8 orderBookId = Storage.slot().maturityOrderBookIds[_ccy][_maturity];
@@ -511,9 +529,8 @@ library LendingMarketOperationLogic {
         ) {
             uint256 convertedUnitPrice = _convertUnitPrice(
                 result.openingUnitPrice,
-                _maturity,
-                result.openingDate,
-                Storage.slot().genesisDates[_ccy]
+                _maturity - result.openingDate,
+                _maturity - Storage.slot().genesisDates[_ccy]
             );
 
             AddressResolverLib.genesisValueVault().updateInitialCompoundFactor(
@@ -805,6 +822,8 @@ library LendingMarketOperationLogic {
         ObservationPeriodLog memory log = Storage.slot().observationPeriodLogs[_ccy][
             _destinationMaturity
         ];
+        uint256 rollDuration = _destinationMaturity - _nearestMaturity;
+        uint256 rollReference;
 
         // The auto-roll unit price is calculated based on the volume-weighted average price of orders that are filled
         // in the observation period. If there is no order filled in that period, the auto-roll unit price is calculated
@@ -824,33 +843,57 @@ library LendingMarketOperationLogic {
             if (unitPrices[0] != 0 && timestamp >= autoRollLog.prev) {
                 autoRollUnitPrice = _convertUnitPrice(
                     unitPrices[0],
-                    _destinationMaturity,
-                    timestamp,
-                    _nearestMaturity
+                    _destinationMaturity - timestamp,
+                    rollDuration
                 );
             } else {
                 autoRollUnitPrice = autoRollLog.unitPrice;
             }
+
+            // A completed roll's price applies from its source maturity to the current source maturity.
+            if (autoRollLog.prev != 0) {
+                rollReference = Math.max(
+                    1,
+                    _convertUnitPrice(
+                        autoRollLog.unitPrice,
+                        _nearestMaturity - autoRollLog.prev,
+                        rollDuration
+                    )
+                );
+            }
         }
+
+        // For VWAP and the first roll's fallback, use the book's reference from before the source maturity.
+        if (rollReference == 0) {
+            (uint256 referenceUnitPrice, uint48 observedAt) = _market.getRollPriceReference(
+                _destinationOrderBookId
+            );
+            if (referenceUnitPrice == 0) return autoRollUnitPrice;
+
+            rollReference = _convertUnitPrice(
+                referenceUnitPrice,
+                _destinationMaturity - observedAt,
+                rollDuration
+            );
+        }
+
+        uint256 minimum = rollReference > AUTO_ROLL_REFERENCE_BAND
+            ? rollReference - AUTO_ROLL_REFERENCE_BAND
+            : 1;
+        autoRollUnitPrice = Math.min(
+            Math.max(minimum, autoRollUnitPrice),
+            Math.min(rollReference + AUTO_ROLL_REFERENCE_BAND, Constants.PRICE_DIGIT)
+        );
     }
 
     function _convertUnitPrice(
         uint256 _unitPrice,
-        uint256 _maturity,
-        uint256 _currentTimestamp,
-        uint256 _destinationTimestamp
+        uint256 _sourceDuration,
+        uint256 _destinationDuration
     ) internal pure returns (uint256) {
-        // NOTE:The formula is:
-        // 1) currentDuration = maturity - currentTimestamp
-        // 2) destinationDuration = maturity - destinationTimestamp
-        // 3) unitPrice = (currentUnitPrice * currentDuration)
-        //      / ((1 - currentUnitPrice) * destinationDuration + currentUnitPrice * currentDuration)
-
-        uint256 currentDuration = _maturity - _currentTimestamp;
-        uint256 destinationDuration = _maturity - _destinationTimestamp;
+        uint256 priceTimesDuration = _unitPrice * _sourceDuration;
         return
-            (Constants.PRICE_DIGIT * _unitPrice * currentDuration) /
-            (((Constants.PRICE_DIGIT - _unitPrice) * destinationDuration) +
-                (_unitPrice * currentDuration));
+            (Constants.PRICE_DIGIT * priceTimesDuration) /
+            ((Constants.PRICE_DIGIT - _unitPrice) * _destinationDuration + priceTimesDuration);
     }
 }

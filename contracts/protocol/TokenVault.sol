@@ -213,12 +213,26 @@ contract TokenVault is
     }
 
     /**
-     * @notice Gets the rate of collateral used.
+     * @notice Gets collateral usage using conservative prices.
      * @param _user User's address
      * @return The rate of collateral used
      */
     function getCoverage(address _user) external view override returns (uint256) {
-        return DepositManagementLogic.getCoverage(_user);
+        return getCoverage(_user, true);
+    }
+
+    /**
+     * @notice Gets collateral usage using the selected valuation mode.
+     * @dev Returns used collateral divided by total collateral, scaled by Constants.PCT_DIGIT.
+     * @param _user User's address
+     * @param _useConservativePrice True for conservative prices, false for reference prices
+     * @return The rate of collateral used
+     */
+    function getCoverage(
+        address _user,
+        bool _useConservativePrice
+    ) public view override returns (uint256) {
+        return DepositManagementLogic.getCoverage(_user, _useConservativePrice);
     }
 
     /**

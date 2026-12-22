@@ -250,7 +250,9 @@ describe('TokenVault - Calculations', () => {
     it('Calculate the coverage without deposit', async () => {
       const signer = getUser();
 
-      expect(await tokenVaultProxy.getCoverage(signer.address)).to.equal('0');
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](signer.address),
+      ).to.equal('0');
       await tokenVaultProxy
         .calculateCoverage(signer.address, CALCULATE_COVERAGE_INPUTS)
         .then(({ coverage, isInsufficientDepositAmount }) => {
@@ -272,7 +274,9 @@ describe('TokenVault - Calculations', () => {
         .to.emit(tokenVaultProxy, 'Deposit')
         .withArgs(signer.address, targetCurrency, value, signer.address);
 
-      expect(await tokenVaultProxy.getCoverage(signer.address)).to.equal('0');
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](signer.address),
+      ).to.equal('0');
 
       await tokenVaultProxy
         .calculateCoverage(signer.address, CALCULATE_COVERAGE_INPUTS)

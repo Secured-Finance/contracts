@@ -457,7 +457,7 @@ library LiquidationLogic {
             // Due to the negative genesis value, the liquidator's genesis value is decreased.
             AddressResolverLib.genesisValueVault().transferFrom(_ccy, _from, _to, gvAmount);
 
-            untransferredAmount -= FundManagementLogic.calculatePVFromFV(
+            untransferredAmount -= FundManagementLogic.calculatePVFromFVAtReferencePrice(
                 _ccy,
                 currentMaturity,
                 AddressResolverLib.genesisValueVault().calculateFVFromGV(_ccy, 0, gvAmount)
@@ -502,7 +502,11 @@ library LiquidationLogic {
             }
 
             futureValueVault.transferFrom(orderBookId, _from, _to, fvAmount, _maturity);
-            untransferredAmount -= FundManagementLogic.calculatePVFromFV(_ccy, _maturity, fvAmount);
+            untransferredAmount -= FundManagementLogic.calculatePVFromFVAtReferencePrice(
+                _ccy,
+                _maturity,
+                fvAmount
+            );
 
             if ((isDebt && untransferredAmount > 0) || (!isDebt && untransferredAmount < 0)) {
                 untransferredAmount = 0;

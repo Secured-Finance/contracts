@@ -146,6 +146,12 @@ function getWithdrawableCollateral(bytes32 ccy, address user) external view retu
 function getCoverage(address user) external view returns (uint256)
 ```
 
+### getCoverage
+
+```solidity
+function getCoverage(address user, bool useConservativePrice) external view returns (uint256)
+```
+
 ### getTotalUnusedCollateralAmount
 
 ```solidity

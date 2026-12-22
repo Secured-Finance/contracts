@@ -195,7 +195,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInETH,
-              0,
+              9600,
               { value: orderAmountInETH },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -246,7 +246,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInFIL,
-              0,
+              9600,
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -428,7 +428,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInETH,
-              0,
+              9600,
               { value: orderAmountInETH },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -522,7 +522,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInETH,
-              0,
+              9600,
               { value: orderAmountInETH },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -560,7 +560,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInFIL.div(10),
-              0,
+              9600,
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
       });
@@ -569,12 +569,16 @@ describe('Integration Test: Emergency terminations', async () => {
         await createSampleETHOrders(carol, maturities[0], '9600');
         await createSampleFILOrders(carol, maturities[0], '9600');
 
-        const coverageBefore = await tokenVault.getCoverage(bob.address);
+        const coverageBefore = await tokenVault['getCoverage(address)'](
+          bob.address,
+        );
         expect(coverageBefore).lt('8000');
 
         await wFilToETHPriceFeed.updateAnswer(wFilToETHRate.mul(20));
 
-        const coverageAfter = await tokenVault.getCoverage(bob.address);
+        const coverageAfter = await tokenVault['getCoverage(address)'](
+          bob.address,
+        );
         expect(coverageAfter).gte('8000');
       });
 
@@ -635,7 +639,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInETH,
-              0,
+              9600,
               { value: orderAmountInETH },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -673,7 +677,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInFIL,
-              0,
+              9600,
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
       });
@@ -705,7 +709,7 @@ describe('Integration Test: Emergency terminations', async () => {
               maturities[0],
               Side.LEND,
               orderAmountInETH.mul(1000),
-              0,
+              9600,
               { value: orderAmountInETH.mul(1000) },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -715,12 +719,16 @@ describe('Integration Test: Emergency terminations', async () => {
         await createSampleETHOrders(carol, maturities[0], '9600');
         await createSampleFILOrders(carol, maturities[0], '9600');
 
-        const coverageBefore = await tokenVault.getCoverage(bob.address);
+        const coverageBefore = await tokenVault['getCoverage(address)'](
+          bob.address,
+        );
         expect(coverageBefore).lt('8000');
 
         await wFilToETHPriceFeed.updateAnswer(wFilToETHRate.mul(5));
 
-        const coverageAfter = await tokenVault.getCoverage(bob.address);
+        const coverageAfter = await tokenVault['getCoverage(address)'](
+          bob.address,
+        );
         expect(coverageAfter).gte('8000');
       });
 

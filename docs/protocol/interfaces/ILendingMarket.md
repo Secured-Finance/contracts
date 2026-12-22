@@ -98,6 +98,24 @@ function getLiveUnitPrice(uint8 orderBookId) external view returns (uint256)
 function getMarketUnitPrice(uint8 orderBookId) external view returns (uint256)
 ```
 
+### getValuationReference
+
+```solidity
+function getValuationReference(uint8 orderBookId) external view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+### getRollPriceReference
+
+```solidity
+function getRollPriceReference(uint8 orderBookId) external view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+### migrateValuationReference
+
+```solidity
+function migrateValuationReference(uint8 orderBookId, uint48 rollCutoff) external
+```
+
 ### getLastOrderTimestamp
 
 ```solidity

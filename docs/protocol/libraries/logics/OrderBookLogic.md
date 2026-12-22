@@ -190,6 +190,24 @@ function getMarketUnitPrice(uint8 _orderBookId, bool _includeCurrentBlock) exter
 function getBlockUnitPriceAverage(uint8 _orderBookId, uint256 _count) external view returns (uint256)
 ```
 
+### getValuationReference
+
+```solidity
+function getValuationReference(uint8 _orderBookId) external view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+### getRollPriceReference
+
+```solidity
+function getRollPriceReference(uint8 _orderBookId) external view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+### migrateValuationReference
+
+```solidity
+function migrateValuationReference(uint8 _orderBookId, uint48 _rollCutoff) external
+```
+
 ### getCircuitBreakerThresholds
 
 ```solidity

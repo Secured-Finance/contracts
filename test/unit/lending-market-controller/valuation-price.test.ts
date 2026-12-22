@@ -65,6 +65,7 @@ describe('FundManagementLogic - Valuation price selection', () => {
     },
   ]) {
     it(`selects the correct lending and borrowing prices when ${title}`, async () => {
+      await market.mock.getValuationReference.withArgs(1).returns(0, 0);
       await market.mock.getMarketUnitPrice.withArgs(1).returns(standard);
       await market.mock.getLiveUnitPrice.withArgs(1).returns(live);
       expect(
@@ -101,4 +102,35 @@ describe('FundManagementLogic - Valuation price selection', () => {
       ).to.equal(borrowing);
     });
   }
+
+  it('uses the stored reference and compares it with the live price for risk increases', async () => {
+    await market.mock.getValuationReference.withArgs(1).returns(9500, 1);
+    await market.mock.getMarketUnitPrice.withArgs(1).returns(9600);
+    await market.mock.getLiveUnitPrice.withArgs(1).returns(9700);
+
+    expect(
+      await valuationPriceCaller.getUnitPriceForValuation(
+        market.address,
+        false,
+        1,
+        false,
+      ),
+    ).to.equal(9500);
+    expect(
+      await valuationPriceCaller.getUnitPriceForValuation(
+        market.address,
+        true,
+        1,
+        true,
+      ),
+    ).to.equal(9500);
+    expect(
+      await valuationPriceCaller.getUnitPriceForValuation(
+        market.address,
+        true,
+        1,
+        false,
+      ),
+    ).to.equal(9700);
+  });
 });

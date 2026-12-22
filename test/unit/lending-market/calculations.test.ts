@@ -51,6 +51,18 @@ describe('LendingMarket - Calculations', () => {
       .unix();
 
     currentOrderBookId = await deployOrderBook(maturity, timestamp);
+
+    // Establish a reference price before estimating executable market orders.
+    for (const side of [Side.LEND, Side.BORROW]) {
+      await lendingMarketCaller.executeOrder(
+        targetCurrency,
+        currentOrderBookId,
+        side,
+        '100000',
+        '8000',
+      );
+    }
+    await ethers.provider.send('evm_mine', []);
   });
 
   it('Calculate the filled amount from one lending order', async () => {

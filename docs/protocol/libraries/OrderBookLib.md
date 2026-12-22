@@ -59,16 +59,55 @@ uint256 CIRCUIT_BREAKER_MINIMUM_LEND_RANGE
 uint256 CIRCUIT_BREAKER_MINIMUM_BORROW_RANGE
 ```
 
+### REFERENCE_PRICE_POINTS_PER_HOUR
+
+```solidity
+uint256 REFERENCE_PRICE_POINTS_PER_HOUR
+```
+
+### REFERENCE_PRICE_MAX_ELAPSED
+
+```solidity
+uint256 REFERENCE_PRICE_MAX_ELAPSED
+```
+
+### REFERENCE_PRICE_SCALE
+
+```solidity
+uint256 REFERENCE_PRICE_SCALE
+```
+
 ### EmptyOrderBook
 
 ```solidity
 error EmptyOrderBook()
 ```
 
+### MarketOrderNotAllowed
+
+```solidity
+error MarketOrderNotAllowed()
+```
+
 ### PastMaturityOrderExists
 
 ```solidity
 error PastMaturityOrderExists()
+```
+
+### InvalidValuationReferenceSeed
+
+```solidity
+error InvalidValuationReferenceSeed()
+```
+
+### PriceReference
+
+```solidity
+struct PriceReference {
+  uint64 scaledUnitPrice;
+  uint48 observedAt;
+}
 ```
 
 ### OrderBook
@@ -92,13 +131,17 @@ struct OrderBook {
   mapping(uint48 => bool) isPreOrder;
   mapping(uint256 => struct OrderStatisticsTreeLib.Tree) lendOrders;
   mapping(uint256 => struct OrderStatisticsTreeLib.Tree) borrowOrders;
+  uint64 scaledValuationUnitPrice;
+  uint48 valuationObservedAt;
+  uint48 rollCutoff;
+  struct OrderBookLib.PriceReference rollPriceReference;
 }
 ```
 
 ### initialize
 
 ```solidity
-function initialize(struct OrderBookLib.OrderBook self, uint256 _maturity, uint256 _openingDate, uint256 _preOpeningDate) internal returns (bool isReady)
+function initialize(struct OrderBookLib.OrderBook self, uint256 _maturity, uint256 _openingDate, uint256 _preOpeningDate, uint48 _rollCutoff) internal returns (bool isReady)
 ```
 
 ### isMatured
@@ -140,7 +183,7 @@ function getOrder(struct OrderBookLib.OrderBook self, uint48 _orderId) internal 
 ### getBlockUnitPriceHistory
 
 ```solidity
-function getBlockUnitPriceHistory(struct OrderBookLib.OrderBook self, bool _isReadOnly) internal view returns (uint256[] prices, uint48 timestamp)
+function getBlockUnitPriceHistory(struct OrderBookLib.OrderBook self, bool _includeCurrentBlock) internal view returns (uint256[] prices, uint48 timestamp)
 ```
 
 ### getMarketUnitPrice
@@ -152,7 +195,25 @@ function getMarketUnitPrice(struct OrderBookLib.OrderBook self, bool _includeCur
 ### getBlockUnitPriceAverage
 
 ```solidity
-function getBlockUnitPriceAverage(struct OrderBookLib.OrderBook self, uint256 maxCount, bool _isReadOnly) internal view returns (uint256 unitPrice)
+function getBlockUnitPriceAverage(struct OrderBookLib.OrderBook self, uint256 maxCount) internal view returns (uint256 unitPrice)
+```
+
+### getValuationReference
+
+```solidity
+function getValuationReference(struct OrderBookLib.OrderBook self) internal view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+### getRollPriceReference
+
+```solidity
+function getRollPriceReference(struct OrderBookLib.OrderBook self) internal view returns (uint256 unitPrice, uint48 observedAt)
+```
+
+### _getPriceReference
+
+```solidity
+function _getPriceReference(struct OrderBookLib.OrderBook self, uint64 _scaledUnitPrice, uint48 _observedAt, uint256 _cutoff) private view returns (uint256 unitPrice, uint48 observedAt)
 ```
 
 ### getLendOrderBook
@@ -215,16 +276,36 @@ function fillOrders(struct OrderBookLib.OrderBook self, enum ProtocolTypes.Side 
 function getItayoseBoundaryUnitPrice(struct OrderBookLib.OrderBook self, enum ProtocolTypes.Side _takerSide, uint256 _maxPriceLevels) internal view returns (uint256 boundaryUnitPrice)
 ```
 
-### setInitialBlockUnitPrice
+### setInitialUnitPrices
 
 ```solidity
-function setInitialBlockUnitPrice(struct OrderBookLib.OrderBook self, uint256 _unitPrice) internal
+function setInitialUnitPrices(struct OrderBookLib.OrderBook self, uint256 _unitPrice, uint48 _referenceObservedAt) internal
+```
+
+_Records the market price at execution time and seeds the valuation reference at its observation time._
+
+### migrateValuationReference
+
+```solidity
+function migrateValuationReference(struct OrderBookLib.OrderBook self, uint48 _rollCutoff) internal
 ```
 
 ### updateBlockUnitPriceHistory
 
 ```solidity
 function updateBlockUnitPriceHistory(struct OrderBookLib.OrderBook self, uint256 _filledAmount, uint256 _filledFutureValue, uint256 _minimumReliableAmount) internal returns (uint256 latestBlockUnitPrice, bool isUpdated)
+```
+
+### _storePriceReference
+
+```solidity
+function _storePriceReference(struct OrderBookLib.OrderBook self, uint256 _observedUnitPrice, uint48 _observedAt) private
+```
+
+### _advancePriceReference
+
+```solidity
+function _advancePriceReference(uint64 _previousScaledUnitPrice, uint48 _previousObservedAt, uint256 _newBlockUnitPrice, uint48 _newObservedAt) private pure returns (uint64)
 ```
 
 ### removeOrder
