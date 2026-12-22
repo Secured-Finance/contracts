@@ -85,7 +85,7 @@ describe('Integration Test: Liquidations', async () => {
 
       const [coverage, filDeposit, ethDeposit, usdcDeposit, ...pvs] =
         await Promise.all([
-          tokenVault.getCoverage(this.address),
+          tokenVault['getCoverage(address)'](this.address),
           tokenVault.getDepositAmount(this.address, hexWFIL),
           tokenVault.getDepositAmount(this.address, hexETH),
           tokenVault.getDepositAmount(this.address, hexUSDC),
@@ -1383,7 +1383,7 @@ describe('Integration Test: Liquidations', async () => {
               filMaturities[1],
               Side.LEND,
               orderAmountInUSDC,
-              '0',
+              '9600',
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -1438,7 +1438,7 @@ describe('Integration Test: Liquidations', async () => {
               filMaturities[1],
               Side.LEND,
               orderAmountInFIL.div(2),
-              '0',
+              '9600',
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -1618,7 +1618,7 @@ describe('Integration Test: Liquidations', async () => {
                 filMaturities[i],
                 Side.LEND,
                 orderAmountInUSDC.div(3).mul(1 + i),
-                '0',
+                '9600',
               ),
           ).to.emit(fundManagementLogic, 'OrderFilled');
 

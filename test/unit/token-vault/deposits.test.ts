@@ -443,7 +443,9 @@ describe('TokenVault - Deposits', () => {
 
       await updateReturnValuesOfCalculateTotalFundsInBaseCurrencyMock();
 
-      expect(await tokenVaultProxy.getCoverage(bob.address)).to.equal('0');
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](bob.address),
+      ).to.equal('0');
 
       await tokenVaultProxy
         .isCovered(bob.address, ethers.constants.HashZero)
@@ -486,7 +488,9 @@ describe('TokenVault - Deposits', () => {
           .div('10000'),
       );
 
-      expect(await tokenVaultProxy.getCoverage(bob.address)).to.equal('2500');
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](bob.address),
+      ).to.equal('2500');
       expect(
         await tokenVaultProxy.getTotalUnusedCollateralAmount(bob.address),
       ).to.equal(valueInETH.mul(2).sub(usedValue));
@@ -579,7 +583,9 @@ describe('TokenVault - Deposits', () => {
           .div('10000'),
       );
 
-      expect(await tokenVaultProxy.getCoverage(ellen.address)).to.equal('5000');
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](ellen.address),
+      ).to.equal('5000');
       expect(
         await tokenVaultProxy.getTotalUnusedCollateralAmount(ellen.address),
       ).to.equal(valueInETH.sub(debtAmount));
@@ -709,9 +715,9 @@ describe('TokenVault - Deposits', () => {
         await tokenVaultProxy.getTotalCollateralAmount(signer.address, false),
       ).to.equal(valueInETH);
 
-      expect(await tokenVaultProxy.getCoverage(signer.address)).to.equal(
-        '2500',
-      );
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](signer.address),
+      ).to.equal('2500');
 
       await tokenVaultProxy
         .isCovered(signer.address, ethers.constants.HashZero)
@@ -724,9 +730,9 @@ describe('TokenVault - Deposits', () => {
         'convertToBaseCurrency(bytes32,uint256)'
       ].returns(debtAmount);
 
-      expect(await tokenVaultProxy.getCoverage(signer.address)).to.equal(
-        '10000',
-      );
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](signer.address),
+      ).to.equal('10000');
       await tokenVaultProxy
         .isCovered(signer.address, ethers.constants.HashZero)
         .then(({ isEnoughCollateral, isEnoughDepositInOrderCcy }) => {
@@ -986,9 +992,9 @@ describe('TokenVault - Deposits', () => {
         ),
       ).to.equal('0');
 
-      expect(await tokenVaultProxy.getCoverage(signer.address)).to.equal(
-        '10000',
-      );
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](signer.address),
+      ).to.equal('10000');
 
       const liquidationAmounts = await tokenVaultProxy.getLiquidationAmount(
         signer.address,
@@ -1028,9 +1034,9 @@ describe('TokenVault - Deposits', () => {
         ),
       ).to.equal('0');
 
-      expect(await tokenVaultProxy.getCoverage(signer.address)).to.equal(
-        '10000',
-      );
+      expect(
+        await tokenVaultProxy['getCoverage(address)'](signer.address),
+      ).to.equal('10000');
 
       const liquidationAmounts = await tokenVaultProxy.getLiquidationAmount(
         signer.address,

@@ -228,7 +228,7 @@ describe('Integration Test: Auto-rolls', async () => {
       await expect(
         lendingMarketController
           .connect(bob)
-          .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 0),
+          .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 9600),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
       // Check future value
@@ -292,7 +292,9 @@ describe('Integration Test: Auto-rolls', async () => {
       await executeAutoRoll('9600');
 
       // Check if the orders in previous market is canceled
-      const carolCoverageAfter = await tokenVault.getCoverage(carol.address);
+      const carolCoverageAfter = await tokenVault['getCoverage(address)'](
+        carol.address,
+      );
       expect(carolCoverageAfter).to.equal('1999');
 
       // Check future value
@@ -576,7 +578,7 @@ describe('Integration Test: Auto-rolls', async () => {
       await expect(
         lendingMarketController
           .connect(bob)
-          .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 0),
+          .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 9600),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
       await createSampleETHOrders(carol, maturities[0], '9600');
@@ -614,7 +616,7 @@ describe('Integration Test: Auto-rolls', async () => {
 
       const tx = await lendingMarketController
         .connect(bob)
-        .executeOrder(hexETH, maturities[1], Side.BORROW, orderAmount, 0);
+        .executeOrder(hexETH, maturities[1], Side.BORROW, orderAmount, 9800);
       await expect(tx).to.emit(fundManagementLogic, 'OrderFilled');
 
       await createSampleETHOrders(carol, maturities[1], '9800');
@@ -1303,14 +1305,22 @@ describe('Integration Test: Auto-rolls', async () => {
       ).toString();
       await executeAutoRoll(maxLendUnitPrice);
 
-      const aliceCoverageBefore = await tokenVault.getCoverage(alice.address);
-      const bobCoverageBefore = await tokenVault.getCoverage(bob.address);
+      const aliceCoverageBefore = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
+      const bobCoverageBefore = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
 
       await lendingMarketController.cleanUpFunds(hexETH, alice.address);
       await lendingMarketController.cleanUpFunds(hexETH, bob.address);
 
-      const aliceCoverageAfter = await tokenVault.getCoverage(alice.address);
-      const bobCoverageAfter = await tokenVault.getCoverage(bob.address);
+      const aliceCoverageAfter = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
+      const bobCoverageAfter = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
 
       // Check if the coverage is not changed by cleaning up funds
       expect(aliceCoverageBefore).to.equal(aliceCoverageAfter);
@@ -1360,7 +1370,7 @@ describe('Integration Test: Auto-rolls', async () => {
             maturities[0],
             Side.BORROW,
             orderAmount.mul(2),
-            0,
+            referenceUnitPrice,
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -1453,7 +1463,13 @@ describe('Integration Test: Auto-rolls', async () => {
 
       const tx = await lendingMarketController
         .connect(alice)
-        .executeOrder(hexETH, maturities[1], Side.BORROW, orderAmount, 0);
+        .executeOrder(
+          hexETH,
+          maturities[1],
+          Side.BORROW,
+          orderAmount,
+          referenceUnitPrice,
+        );
       await expect(tx).to.emit(fundManagementLogic, 'OrderFilled');
     });
 
@@ -1481,7 +1497,7 @@ describe('Integration Test: Auto-rolls', async () => {
           maturities[2],
           Side.BORROW,
           orderAmount.div(2),
-          0,
+          referenceUnitPrice,
         );
       await expect(tx).to.emit(fundManagementLogic, 'OrderFilled');
     });
@@ -1506,14 +1522,22 @@ describe('Integration Test: Auto-rolls', async () => {
       ).toString();
       await executeAutoRoll(maxLendUnitPrice);
 
-      const aliceCoverageBefore = await tokenVault.getCoverage(alice.address);
-      const bobCoverageBefore = await tokenVault.getCoverage(bob.address);
+      const aliceCoverageBefore = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
+      const bobCoverageBefore = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
 
       await lendingMarketController.cleanUpFunds(hexETH, alice.address);
       await lendingMarketController.cleanUpFunds(hexETH, bob.address);
 
-      const aliceCoverageAfter = await tokenVault.getCoverage(alice.address);
-      const bobCoverageAfter = await tokenVault.getCoverage(bob.address);
+      const aliceCoverageAfter = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
+      const bobCoverageAfter = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
 
       // Check if the coverage is not changed by cleaning up funds
       expect(aliceCoverageBefore).to.equal(aliceCoverageAfter);

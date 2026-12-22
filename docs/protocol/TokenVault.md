@@ -229,11 +229,30 @@ Gets the maximum amount of the selected currency that can be withdrawn from user
 function getCoverage(address _user) external view returns (uint256)
 ```
 
-Gets the rate of collateral used.
+Gets collateral usage using conservative prices.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | _user | address | User's address |
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| [0] | uint256 | The rate of collateral used |
+
+### getCoverage
+
+```solidity
+function getCoverage(address _user, bool _useConservativePrice) public view returns (uint256)
+```
+
+Gets collateral usage using the selected valuation mode.
+
+_Returns used collateral divided by total collateral, scaled by Constants.PCT_DIGIT._
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| _user | address | User's address |
+| _useConservativePrice | bool | True for conservative prices, false for reference prices |
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |

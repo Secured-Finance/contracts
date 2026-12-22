@@ -137,7 +137,7 @@ describe('Integration Test: Itayose', async () => {
             maturities[0],
             Side.LEND,
             orderAmount,
-            9000,
+            9600,
             {
               value: orderAmount,
             },
@@ -147,7 +147,7 @@ describe('Integration Test: Itayose', async () => {
       await expect(
         lendingMarketController
           .connect(bob)
-          .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 0),
+          .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 9600),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
       // Check future value

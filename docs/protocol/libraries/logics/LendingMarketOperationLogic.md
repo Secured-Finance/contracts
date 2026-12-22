@@ -32,6 +32,12 @@ uint256 PRE_ORDER_BASE_PERIOD
 uint256 UNIT_PRICE_RANGE
 ```
 
+### AUTO_ROLL_REFERENCE_BAND
+
+```solidity
+uint256 AUTO_ROLL_REFERENCE_BAND
+```
+
 ### InvalidCompoundFactor
 
 ```solidity
@@ -108,6 +114,12 @@ error AlreadyZCTokenExists(address tokenAddress)
 
 ```solidity
 error InvalidMaturity(uint256 maturity)
+```
+
+### InvalidValuationReferenceSeeds
+
+```solidity
+error InvalidValuationReferenceSeeds()
 ```
 
 ### LendingMarketInitialized
@@ -216,6 +228,12 @@ function _getMinDebtUnitPriceRange(bytes32 _ccy, uint256 _maturity, uint256 _ope
 
 ```solidity
 function createOrderBook(bytes32 _ccy, uint256 _openingDate, uint256 _preOpeningDate) public
+```
+
+### migrateValuationReferences
+
+```solidity
+function migrateValuationReferences(bytes32 _ccy) external
 ```
 
 ### executeItayoseCall
@@ -329,6 +347,6 @@ function _calculateAutoRollUnitPrice(bytes32 _ccy, uint256 _nearestMaturity, uin
 ### _convertUnitPrice
 
 ```solidity
-function _convertUnitPrice(uint256 _unitPrice, uint256 _maturity, uint256 _currentTimestamp, uint256 _destinationTimestamp) internal pure returns (uint256)
+function _convertUnitPrice(uint256 _unitPrice, uint256 _sourceDuration, uint256 _destinationDuration) internal pure returns (uint256)
 ```
 

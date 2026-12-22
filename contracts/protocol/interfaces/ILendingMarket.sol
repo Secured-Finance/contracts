@@ -59,6 +59,16 @@ interface ILendingMarket {
 
     function getMarketUnitPrice(uint8 orderBookId) external view returns (uint256);
 
+    function getValuationReference(
+        uint8 orderBookId
+    ) external view returns (uint256 unitPrice, uint48 observedAt);
+
+    function getRollPriceReference(
+        uint8 orderBookId
+    ) external view returns (uint256 unitPrice, uint48 observedAt);
+
+    function migrateValuationReference(uint8 orderBookId, uint48 rollCutoff) external;
+
     function getLastOrderTimestamp(uint8 orderBookId) external view returns (uint48);
 
     function getBlockUnitPriceHistory(

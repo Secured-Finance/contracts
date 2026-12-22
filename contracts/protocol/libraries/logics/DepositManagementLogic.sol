@@ -175,9 +175,15 @@ library DepositManagementLogic {
         totalDeposit = plusDeposit >= minusDeposit ? plusDeposit - minusDeposit : 0;
     }
 
-    function getCoverage(address _user) external view returns (uint256 coverage) {
-        ILendingMarketController.AdditionalFunds memory _emptyAdditionalFunds;
-        (coverage, ) = calculateCoverage(_user, _emptyAdditionalFunds);
+    function getCoverage(
+        address _user,
+        bool _useConservativePrice
+    ) external view returns (uint256 coverage) {
+        (uint256 totalCollateral, uint256 totalUsedCollateral, ) = getTotalCollateralAmount(
+            _user,
+            _useConservativePrice
+        );
+        return _calculateCollateralUsage(totalCollateral, totalUsedCollateral);
     }
 
     function getTotalUnusedCollateralAmount(address _user) public view returns (uint256) {
@@ -226,11 +232,17 @@ library DepositManagementLogic {
             isInsufficientDepositAmount
         ) = _calculateCollateral(_user, _additionalFunds, true);
 
-        if (totalCollateral == 0) {
-            coverage = totalUsedCollateral == 0 ? 0 : type(uint256).max;
-        } else {
-            coverage = (totalUsedCollateral * Constants.PCT_DIGIT) / totalCollateral;
+        coverage = _calculateCollateralUsage(totalCollateral, totalUsedCollateral);
+    }
+
+    function _calculateCollateralUsage(
+        uint256 _totalCollateral,
+        uint256 _totalUsedCollateral
+    ) private pure returns (uint256) {
+        if (_totalCollateral == 0) {
+            return _totalUsedCollateral == 0 ? 0 : type(uint256).max;
         }
+        return (_totalUsedCollateral * Constants.PCT_DIGIT) / _totalCollateral;
     }
 
     function _calculateCollateral(

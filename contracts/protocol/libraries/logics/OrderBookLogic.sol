@@ -130,7 +130,23 @@ library OrderBookLogic {
         uint8 _orderBookId,
         uint256 _count
     ) external view returns (uint256) {
-        return _getOrderBook(_orderBookId).getBlockUnitPriceAverage(_count, true);
+        return _getOrderBook(_orderBookId).getBlockUnitPriceAverage(_count);
+    }
+
+    function getValuationReference(
+        uint8 _orderBookId
+    ) external view returns (uint256 unitPrice, uint48 observedAt) {
+        return _getOrderBook(_orderBookId).getValuationReference();
+    }
+
+    function getRollPriceReference(
+        uint8 _orderBookId
+    ) external view returns (uint256 unitPrice, uint48 observedAt) {
+        return _getOrderBook(_orderBookId).getRollPriceReference();
+    }
+
+    function migrateValuationReference(uint8 _orderBookId, uint48 _rollCutoff) external {
+        _getOrderBook(_orderBookId).migrateValuationReference(_rollCutoff);
     }
 
     function getCircuitBreakerThresholds(
@@ -140,7 +156,7 @@ library OrderBookLogic {
         view
         returns (uint256 maxLendUnitPrice, uint256 minBorrowUnitPrice, uint256 referenceUnitPrice)
     {
-        referenceUnitPrice = _getOrderBook(_orderBookId).getBlockUnitPriceAverage(3, false);
+        referenceUnitPrice = _getOrderBook(_orderBookId).getBlockUnitPriceAverage(3);
         maxLendUnitPrice = OrderBookLib.calculateLendCircuitBreakerThreshold(
             referenceUnitPrice,
             Storage.slot().circuitBreakerLimitRange
@@ -293,12 +309,16 @@ library OrderBookLogic {
         uint256 _openingDate,
         uint256 _preOpeningDate
     ) public returns (uint8 orderBookId) {
+        uint8 previousOrderBookId = Storage.slot().lastOrderBookId;
+        uint48 rollCutoff = uint48(_getOrderBook(previousOrderBookId).maturity);
         orderBookId = _nextOrderBookId();
 
-        Storage.slot().isReady[_maturity] = _getOrderBook(orderBookId).initialize(
+        OrderBookLib.OrderBook storage orderBook = _getOrderBook(orderBookId);
+        Storage.slot().isReady[_maturity] = orderBook.initialize(
             _maturity,
             _openingDate,
-            _preOpeningDate
+            _preOpeningDate,
+            rollCutoff
         );
 
         emit OrderBookCreated(orderBookId, _maturity, _openingDate);
@@ -322,7 +342,11 @@ library OrderBookLogic {
         // NOTE: The auto-roll destination order book has no market unit price if the order has never been filled before.
         // In this case, the market unit price is updated with the unit price of the auto-roll.
         if (destinationOrderBook.getMarketUnitPrice(false) == 0) {
-            destinationOrderBook.setInitialBlockUnitPrice(_autoRollUnitPrice);
+            // The roll price is expressed at the source maturity, even when rotation runs later.
+            destinationOrderBook.setInitialUnitPrices(
+                _autoRollUnitPrice,
+                uint48(maturedOrderBook.maturity)
+            );
         }
     }
 
@@ -349,7 +373,7 @@ library OrderBookLogic {
         Storage.slot().itayoseLogs[maturity] = log;
 
         if (process.totalOffsetAmount > 0) {
-            orderBook.setInitialBlockUnitPrice(log.openingUnitPrice);
+            orderBook.setInitialUnitPrices(log.openingUnitPrice, uint48(block.timestamp));
         }
 
         return _getItayoseProcessStatus(orderBook);

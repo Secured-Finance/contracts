@@ -652,6 +652,17 @@ Creates new order book.
 | _openingDate | uint256 | The timestamp when the order book opens |
 | _preOpeningDate | uint256 | The timestamp when the order book pre-opens |
 
+### migrateValuationReferences
+
+```solidity
+function migrateValuationReferences(bytes32 _ccy) external
+```
+
+Migrates valuation references for the active books of an upgraded market.
+
+_Pause before upgrading and migrate in a later block. Skip books that have matured.
+     Remove this entry point and its migration-only helpers once all existing markets have been migrated._
+
 ### executeOrder
 
 ```solidity

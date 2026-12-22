@@ -328,6 +328,12 @@ function initializeLendingMarket(bytes32 ccy, uint256 genesisDate, uint256 compo
 function createOrderBook(bytes32 ccy, uint256 openingDate, uint256 preOpeningDate) external
 ```
 
+### migrateValuationReferences
+
+```solidity
+function migrateValuationReferences(bytes32 ccy) external
+```
+
 ### executeOrder
 
 ```solidity

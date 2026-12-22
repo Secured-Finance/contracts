@@ -3,6 +3,7 @@ pragma solidity 0.8.19;
 
 // dependencies
 import {EnumerableSet} from "../../../dependencies/openzeppelin/utils/structs/EnumerableSet.sol";
+import {Math} from "../../../dependencies/openzeppelin/utils/math/Math.sol";
 import {SafeCast} from "../../../dependencies/openzeppelin/utils/math/SafeCast.sol";
 // interfaces
 import {ILendingMarket} from "../../interfaces/ILendingMarket.sol";
@@ -710,31 +711,15 @@ library LendingMarketUserLogic {
             Storage.slot().minDebtUnitPrices[_ccy],
             true
         );
-        int256 presentValue = funds.presentValue - funds.genesisValueInPV;
-        int256 futureValue = funds.futureValue - funds.genesisValueInFV;
-
-        // Keep the part of FV that offsets rolled debt in the account.
-        if (funds.genesisValueInFV < 0) {
-            uint256 netClaim = funds.presentValue > 0 ? funds.presentValue.toUint256() : 0;
-            if (collateralLimitInPV > netClaim) {
-                collateralLimitInPV = netClaim;
-            }
-        }
-
-        if (futureValue <= 0 || collateralLimitInPV == 0) {
-            return 0;
-        } else if (collateralLimitInPV >= presentValue.toUint256()) {
-            return futureValue.toUint256();
-        } else {
-            return
-                FundManagementLogic.calculateFVFromPV({
-                    _ccy: _ccy,
-                    _maturity: _maturity,
-                    _presentValue: collateralLimitInPV,
-                    _useConservativePrice: true,
-                    _roundUp: false
-                });
-        }
+        return
+            _getWithdrawableZCFutureValue(
+                _ccy,
+                _maturity,
+                collateralLimitInPV,
+                funds.futureValue,
+                funds.futureValue - funds.genesisValueInFV,
+                funds.presentValue - funds.genesisValueInPV
+            );
     }
 
     function _getWithdrawableZCPerpetualTokenAmount(
@@ -752,33 +737,52 @@ library LendingMarketUserLogic {
             true
         );
 
-        // Keep the part of GV that offsets debt in the current book in the account.
-        if (funds.futureValue < funds.genesisValueInFV) {
-            uint256 netClaim = funds.presentValue > 0 ? funds.presentValue.toUint256() : 0;
-            if (collateralLimitInPV > netClaim) {
-                collateralLimitInPV = netClaim;
-            }
-        }
-
-        if (funds.genesisValue <= 0 || collateralLimitInPV == 0) {
-            return 0;
-        } else if (collateralLimitInPV >= funds.genesisValueInPV.toUint256()) {
+        uint256 withdrawableFV = _getWithdrawableZCFutureValue(
+            _ccy,
+            currentMaturity,
+            collateralLimitInPV,
+            funds.futureValue,
+            funds.genesisValueInFV,
+            funds.genesisValueInPV
+        );
+        if (withdrawableFV == 0) return 0;
+        if (withdrawableFV == funds.genesisValueInFV.toUint256()) {
             return funds.genesisValue.toUint256();
-        } else {
-            int256 withdrawableAmountInFV = FundManagementLogic.calculateFVFromPV({
-                _ccy: _ccy,
-                _maturity: currentMaturity,
-                _presentValue: collateralLimitInPV.toInt256(),
-                _useConservativePrice: true,
-                _roundUp: false
-            });
-
-            return
-                AddressResolverLib
-                    .genesisValueVault()
-                    .calculateGVFromFV(_ccy, 0, withdrawableAmountInFV)
-                    .toUint256();
         }
+
+        return
+            AddressResolverLib
+                .genesisValueVault()
+                .calculateGVFromFV(_ccy, 0, withdrawableFV.toInt256())
+                .toUint256();
+    }
+
+    function _getWithdrawableZCFutureValue(
+        bytes32 _ccy,
+        uint256 _maturity,
+        uint256 _collateralLimitInPV,
+        int256 _netFutureValue,
+        int256 _positionFutureValue,
+        int256 _positionPresentValue
+    ) private view returns (uint256) {
+        if (_netFutureValue <= 0 || _positionFutureValue <= 0 || _collateralLimitInPV == 0)
+            return 0;
+
+        // Keep the part of the position that offsets same-maturity debt in the account.
+        uint256 availableFV = Math.min(
+            _netFutureValue.toUint256(),
+            _positionFutureValue.toUint256()
+        );
+        if (_collateralLimitInPV >= _positionPresentValue.toUint256()) return availableFV;
+
+        uint256 collateralLimitInFV = FundManagementLogic.calculateFVFromPV({
+            _ccy: _ccy,
+            _maturity: _maturity,
+            _presentValue: _collateralLimitInPV,
+            _useConservativePrice: true,
+            _roundUp: false
+        });
+        return Math.min(availableFV, collateralLimitInFV);
     }
 
     function _getZCWithdrawalCollateralLimitInPV(

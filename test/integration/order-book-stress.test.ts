@@ -183,7 +183,9 @@ describe('Integration Test: Order Book Stress Test', async () => {
           filMaturities[0],
           Side.LEND,
           fillAmount,
-          '0', // Market order (fill at any price)
+          // The book has no reference price before the first fill, so the first cycle uses
+          // a limit order at the price of the 3rd order. Later cycles use a market order.
+          cycle === 1 ? cycleOrderPrices[2] : '0',
         );
 
         await tx.wait();

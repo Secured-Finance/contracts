@@ -160,7 +160,7 @@ describe('Integration Test: Conservative ZC withdrawals', () => {
       );
       expect(await token.balanceOf(user.address)).to.equal(quoteAfter);
       const threshold = await tokenVault.getLiquidationThresholdRate();
-      expect(await tokenVault.getCoverage(user.address)).to.be.lte(
+      expect(await tokenVault['getCoverage(address)'](user.address)).to.be.lte(
         BigNumber.from(10000).mul(10000).div(threshold),
       );
     });

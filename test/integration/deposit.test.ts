@@ -26,7 +26,7 @@ import {
   wbtcToETHRate,
 } from '../common/currencies';
 import { deployContracts } from '../common/deployment';
-import { calculateOrderFee } from '../common/orders';
+import { calculateOrderFee, calculatePresentValue } from '../common/orders';
 import { Signers, getPermitSignature } from '../common/signers';
 
 describe('Integration Test: Deposit', async () => {
@@ -928,10 +928,10 @@ describe('Integration Test: Deposit', async () => {
           wBTCMaturities[0],
           Side.LEND,
           orderAmountInWBTC,
-          '0',
+          '9500',
         );
 
-      const coverage = await tokenVault.getCoverage(alice.address);
+      const coverage = await tokenVault['getCoverage(address)'](alice.address);
 
       const { futureValue: aliceFV } =
         await lendingMarketController.getPosition(
@@ -983,10 +983,10 @@ describe('Integration Test: Deposit', async () => {
           filMaturities[0],
           Side.LEND,
           orderAmountInFIL,
-          '0',
+          '9500',
         );
 
-      const coverage = await tokenVault.getCoverage(alice.address);
+      const coverage = await tokenVault['getCoverage(address)'](alice.address);
       const { futureValue: aliceFV } =
         await lendingMarketController.getPosition(
           hexWFIL,
@@ -1011,12 +1011,16 @@ describe('Integration Test: Deposit', async () => {
     });
 
     it('Withdraw by borrower', async () => {
-      const coverageBefore = await tokenVault.getCoverage(alice.address);
+      const coverageBefore = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
       const balanceBefore = await wFILToken.balanceOf(alice.address);
 
       await tokenVault.connect(alice).withdraw(hexWFIL, orderAmountInFIL);
 
-      const coverageAfter = await tokenVault.getCoverage(alice.address);
+      const coverageAfter = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
       const balanceAfter = await wFILToken.balanceOf(alice.address);
 
       expect(coverageBefore).to.equal(coverageAfter);
@@ -1024,7 +1028,9 @@ describe('Integration Test: Deposit', async () => {
     });
 
     it('Withdraw by lender(empty deposit)', async () => {
-      const coverageBefore = await tokenVault.getCoverage(bob.address);
+      const coverageBefore = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
       const balanceBefore = await wFILToken.balanceOf(bob.address);
 
       await tokenVault
@@ -1032,7 +1038,9 @@ describe('Integration Test: Deposit', async () => {
         .withdraw(hexWFIL, orderAmountInFIL)
         .then((tx) => tx.wait());
 
-      const coverageAfter = await tokenVault.getCoverage(bob.address);
+      const coverageAfter = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
       const balanceAfter = await wFILToken.balanceOf(bob.address);
 
       expect(coverageBefore).to.equal(0);
@@ -1087,7 +1095,7 @@ describe('Integration Test: Deposit', async () => {
         .connect(alice)
         .executeOrder(hexWFIL, filMaturities[0], Side.BORROW, orderAmount, '0');
 
-      const coverage = await tokenVault.getCoverage(alice.address);
+      const coverage = await tokenVault['getCoverage(address)'](alice.address);
       const { futureValue: aliceFV, presentValue: alicePV } =
         await lendingMarketController.getPosition(
           hexWFIL,
@@ -1116,12 +1124,16 @@ describe('Integration Test: Deposit', async () => {
     });
 
     it('Withdraw by borrower', async () => {
-      const coverageBefore = await tokenVault.getCoverage(alice.address);
+      const coverageBefore = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
       const balanceBefore = await wFILToken.balanceOf(alice.address);
 
       await tokenVault.connect(alice).withdraw(hexWFIL, orderAmount);
 
-      const coverageAfter = await tokenVault.getCoverage(alice.address);
+      const coverageAfter = await tokenVault['getCoverage(address)'](
+        alice.address,
+      );
       const balanceAfter = await wFILToken.balanceOf(alice.address);
 
       expect(coverageBefore).to.equal(coverageAfter);
@@ -1129,7 +1141,9 @@ describe('Integration Test: Deposit', async () => {
     });
 
     it('Withdraw by lender(empty deposit)', async () => {
-      const coverageBefore = await tokenVault.getCoverage(bob.address);
+      const coverageBefore = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
       const balanceBefore = await wFILToken.balanceOf(bob.address);
 
       await tokenVault
@@ -1137,7 +1151,9 @@ describe('Integration Test: Deposit', async () => {
         .withdraw(hexWFIL, orderAmount)
         .then((tx) => tx.wait());
 
-      const coverageAfter = await tokenVault.getCoverage(bob.address);
+      const coverageAfter = await tokenVault['getCoverage(address)'](
+        bob.address,
+      );
       const balanceAfter = await wFILToken.balanceOf(bob.address);
 
       expect(coverageBefore).to.equal(0);
@@ -1223,7 +1239,7 @@ describe('Integration Test: Deposit', async () => {
           '0',
         );
 
-      const coverage = await tokenVault.getCoverage(alice.address);
+      const coverage = await tokenVault['getCoverage(address)'](alice.address);
       const { futureValue: aliceFV } =
         await lendingMarketController.getPosition(
           hexWFIL,
@@ -1273,7 +1289,7 @@ describe('Integration Test: Deposit', async () => {
 
       const tx = await lendingMarketController
         .connect(alice)
-        .executeOrder(hexETH, ethMaturities[0], Side.LEND, orderAmount, '0');
+        .executeOrder(hexETH, ethMaturities[0], Side.LEND, orderAmount, '9500');
 
       const { futureValue: aliceFV } =
         await lendingMarketController.getPosition(
@@ -1302,7 +1318,7 @@ describe('Integration Test: Deposit', async () => {
 
       await tokenVault.connect(alice).withdraw(hexETH, orderAmountInETH);
 
-      const coverage = await tokenVault.getCoverage(alice.address);
+      const coverage = await tokenVault['getCoverage(address)'](alice.address);
       const balanceAfter = await alice.getBalance();
 
       expect(coverage.sub('8000').abs()).lte(1);
@@ -1858,9 +1874,17 @@ describe('Integration Test: Deposit', async () => {
 
     it('Withdraw by borrower', async () => {
       const balanceBefore = await wBTCToken.balanceOf(alice.address);
-      // Position displays adopt the last filled block price only after that block completes.
+      // The completed block affects the reference within the allowed rate.
       await ethers.provider.send('evm_mine', []);
-      const { presentValue: alicePV } =
+      const market = await lendingMarketController
+        .getLendingMarket(hexWBTC)
+        .then((address) => ethers.getContractAt('LendingMarket', address));
+      const orderBookId = await lendingMarketController.getOrderBookId(
+        hexWBTC,
+        wBTCMaturities[0],
+      );
+      const { unitPrice } = await market.getValuationReference(orderBookId);
+      const { presentValue: alicePV, futureValue: aliceFV } =
         await lendingMarketController.getPosition(
           hexWBTC,
           wBTCMaturities[0],
@@ -1870,7 +1894,9 @@ describe('Integration Test: Deposit', async () => {
       const balanceAfter = await wBTCToken.balanceOf(alice.address);
 
       expect(balanceAfter.sub(balanceBefore)).to.equal(orderAmountInWBTC);
-      expect(alicePV.abs()).to.equal(orderAmountInWBTC);
+      expect(await market.getMarketUnitPrice(orderBookId)).to.equal(9000);
+      expect(unitPrice).to.be.gt(9000);
+      expect(alicePV).to.equal(calculatePresentValue(aliceFV, unitPrice));
     });
   });
 
@@ -2045,12 +2071,27 @@ describe('Integration Test: Deposit', async () => {
         value: borrowAmount,
       });
 
+      // The book has no reference price yet, so the first fill uses limit orders within the range.
+      const { maxLendUnitPrice } =
+        await lendingMarketController.getOrderUnitPriceRange(hexETH, maturity);
       await lendingMarketController
         .connect(alice)
-        .executeOrder(hexETH, maturity, Side.BORROW, borrowAmount, '9000');
+        .executeOrder(
+          hexETH,
+          maturity,
+          Side.BORROW,
+          borrowAmount,
+          maxLendUnitPrice,
+        );
       await lendingMarketController
         .connect(bob)
-        .executeOrder(hexETH, maturity, Side.LEND, borrowAmount, '0');
+        .executeOrder(
+          hexETH,
+          maturity,
+          Side.LEND,
+          borrowAmount,
+          maxLendUnitPrice,
+        );
 
       const { presentValue } = await lendingMarketController.getPosition(
         hexETH,

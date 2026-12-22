@@ -270,7 +270,13 @@ describe('Integration Test: Tokenization', async () => {
         await expect(
           lendingMarketController
             .connect(bob)
-            .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 0),
+            .executeOrder(
+              hexETH,
+              maturities[0],
+              Side.BORROW,
+              orderAmount,
+              9600,
+            ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
         // Check future value
@@ -377,7 +383,13 @@ describe('Integration Test: Tokenization', async () => {
         await expect(
           lendingMarketController
             .connect(bob)
-            .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 0),
+            .executeOrder(
+              hexETH,
+              maturities[0],
+              Side.BORROW,
+              orderAmount,
+              9600,
+            ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
         // Check future value
@@ -487,7 +499,13 @@ describe('Integration Test: Tokenization', async () => {
         await expect(
           lendingMarketController
             .connect(bob)
-            .executeOrder(hexETH, maturities[0], Side.BORROW, orderAmount, 0),
+            .executeOrder(
+              hexETH,
+              maturities[0],
+              Side.BORROW,
+              orderAmount,
+              9600,
+            ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
         // Check future value
@@ -920,7 +938,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               orderAmount.div(2),
-              0,
+              9600,
               { value: orderAmount.div(2) },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -957,7 +975,9 @@ describe('Integration Test: Tokenization', async () => {
           .connect(alice)
           .withdrawZCToken(hexETH, maturities[0], withdrawableAmount);
 
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
         expect(coverage.sub('7999').abs()).lte(1);
 
         const balance = await zcToken.balanceOf(alice.address);
@@ -1044,7 +1064,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               orderAmount.div(2),
-              0,
+              9600,
               { value: orderAmount.div(2) },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -1093,7 +1113,9 @@ describe('Integration Test: Tokenization', async () => {
           .connect(alice)
           .withdrawZCToken(hexETH, maturities[0], withdrawableAmount);
 
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
         expect(coverage.sub('5000').abs()).lte(1);
 
         const balance = await zcToken.balanceOf(alice.address);
@@ -1180,7 +1202,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               orderAmount.div(2),
-              0,
+              9600,
               { value: orderAmount.div(2) },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -1246,7 +1268,9 @@ describe('Integration Test: Tokenization', async () => {
           .connect(alice)
           .withdrawZCToken(hexETH, maturities[0], withdrawableAmount);
 
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
         expect(coverage.sub('7999').abs()).lte(1);
 
         const balance = await zcToken.balanceOf(alice.address);
@@ -1337,7 +1361,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               borrowAmount,
-              0,
+              9600,
               { value: borrowAmount },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -1470,7 +1494,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               borrowAmount,
-              0,
+              9600,
               { value: borrowAmount },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -1486,7 +1510,9 @@ describe('Integration Test: Tokenization', async () => {
       });
 
       it('Verify alice has low coverage ratio (sufficient collateral)', async () => {
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         // Coverage should be low (around 15-20%), indicating sufficient collateral
         // but NOT enough to withdraw 100% due to the bug
@@ -1533,7 +1559,9 @@ describe('Integration Test: Tokenization', async () => {
             maturities[0],
             alice.address,
           );
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
 
         expect(withdrawableAmountAfter).to.equal(0);
         expect(coverage).to.equal(8000);
@@ -1613,7 +1641,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               borrowAmount,
-              0,
+              9600,
               { value: borrowAmount },
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
@@ -1632,7 +1660,7 @@ describe('Integration Test: Tokenization', async () => {
         await tokenVault.connect(alice).withdraw(hexETH, borrowAmount);
       });
 
-      it('Increase unitPrice by executing multiple orders to increase BORROW position PV', async () => {
+      it('Uses the higher live price for conservative coverage while borrowing PV follows the reference', async () => {
         // Carol deposits funds for trading
         await tokenVault.connect(carol).deposit(hexETH, tradeAmount.mul(2), {
           value: tradeAmount.mul(2),
@@ -1671,11 +1699,13 @@ describe('Integration Test: Tokenization', async () => {
             alice.address,
           );
 
-        // Displayed PV excludes the current-block fill; coverage already uses the adverse live price.
         expect(aliceBorrowPV.abs()).to.equal(borrowAmount);
-
-        const coverage = await tokenVault.getCoverage(alice.address);
-        expect(coverage).to.be.gt(8000); // Coverage should be above 80%
+        expect(
+          await tokenVault['getCoverage(address,bool)'](alice.address, false),
+        ).to.equal(8000);
+        expect(
+          await tokenVault['getCoverage(address)'](alice.address),
+        ).to.be.gt(8000);
 
         await ethers.provider.send('evm_mine', []);
         const completedBlockPosition =
@@ -1684,8 +1714,19 @@ describe('Integration Test: Tokenization', async () => {
             maturities[1],
             alice.address,
           );
-        expect(completedBlockPosition.presentValue.abs()).to.be.gt(
-          borrowAmount,
+        const market = await lendingMarketController
+          .getLendingMarket(hexETH)
+          .then((address) => ethers.getContractAt('LendingMarket', address));
+        const orderBookId = await lendingMarketController.getOrderBookId(
+          hexETH,
+          maturities[1],
+        );
+        const { unitPrice } = await market.getValuationReference(orderBookId);
+        expect(await market.getMarketUnitPrice(orderBookId)).to.equal(9900);
+        expect(unitPrice).to.be.gte(9600);
+        expect(unitPrice).to.be.lt(9900);
+        expect(completedBlockPosition.presentValue.abs()).to.be.lt(
+          borrowAmount.mul(9900).div(9600),
         );
       });
 
@@ -1875,7 +1916,13 @@ describe('Integration Test: Tokenization', async () => {
         await expect(
           lendingMarketController
             .connect(bob)
-            .executeOrder(hexUSDC, maturities[0], Side.BORROW, orderAmount, 0),
+            .executeOrder(
+              hexUSDC,
+              maturities[0],
+              Side.BORROW,
+              orderAmount,
+              9600,
+            ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
         // Check future value
@@ -1981,7 +2028,13 @@ describe('Integration Test: Tokenization', async () => {
         await expect(
           lendingMarketController
             .connect(bob)
-            .executeOrder(hexUSDC, maturities[0], Side.BORROW, orderAmount, 0),
+            .executeOrder(
+              hexUSDC,
+              maturities[0],
+              Side.BORROW,
+              orderAmount,
+              9600,
+            ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
         // Check future value
@@ -2120,7 +2173,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[0],
               Side.BORROW,
               orderAmountInFIL,
-              0,
+              9600,
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2169,7 +2222,7 @@ describe('Integration Test: Tokenization', async () => {
               maturities[1],
               Side.LEND,
               orderAmountInFIL.div(2),
-              0,
+              9600,
             ),
         ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2234,7 +2287,9 @@ describe('Integration Test: Tokenization', async () => {
           .connect(alice)
           .withdrawZCToken(hexWFIL, maturities[0], withdrawableAmount);
 
-        const coverage = await tokenVault.getCoverage(alice.address);
+        const coverage = await tokenVault['getCoverage(address)'](
+          alice.address,
+        );
         expect(coverage.sub('7999').abs()).lte(1);
 
         const balance = await zcToken.balanceOf(alice.address);

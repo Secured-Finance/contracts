@@ -35,9 +35,22 @@ library OrderBookLib {
     uint256 public constant ITAYOSE_PERIOD = 1 hours;
     uint256 public constant CIRCUIT_BREAKER_MINIMUM_LEND_RANGE = 500;
     uint256 public constant CIRCUIT_BREAKER_MINIMUM_BORROW_RANGE = 200;
+    // Limit how far the reference moves toward each reliable, completed block price.
+    // Count at most one hour of elapsed time per observation.
+    uint256 private constant REFERENCE_PRICE_POINTS_PER_HOUR = 50;
+    uint256 private constant REFERENCE_PRICE_MAX_ELAPSED = 1 hours;
+    // Keep fractional price points across observations.
+    uint256 private constant REFERENCE_PRICE_SCALE = 1e6;
 
     error EmptyOrderBook();
+    error MarketOrderNotAllowed();
     error PastMaturityOrderExists();
+    error InvalidValuationReferenceSeed();
+
+    struct PriceReference {
+        uint64 scaledUnitPrice;
+        uint48 observedAt;
+    }
 
     struct OrderBook {
         uint256 maturity;
@@ -60,13 +73,19 @@ library OrderBookLib {
         mapping(uint48 orderId => bool isPreOrder) isPreOrder;
         mapping(uint256 maturity => OrderStatisticsTreeLib.Tree orders) lendOrders;
         mapping(uint256 maturity => OrderStatisticsTreeLib.Tree orders) borrowOrders;
+        // Appended for upgrade compatibility. The current price, timestamp, and cutoff share one slot.
+        uint64 scaledValuationUnitPrice;
+        uint48 valuationObservedAt;
+        uint48 rollCutoff;
+        PriceReference rollPriceReference;
     }
 
     function initialize(
         OrderBook storage self,
         uint256 _maturity,
         uint256 _openingDate,
-        uint256 _preOpeningDate
+        uint256 _preOpeningDate,
+        uint48 _rollCutoff
     ) internal returns (bool isReady) {
         self.maturity = _maturity;
         self.openingDate = _openingDate;
@@ -78,6 +97,10 @@ library OrderBookLib {
         self.lastOrderTimestamp = 0;
         self.lastBlockUnitPriceTimestamp = 0;
         self.isReliableBlock = false;
+        self.scaledValuationUnitPrice = 0;
+        self.valuationObservedAt = 0;
+        self.rollCutoff = _rollCutoff;
+        delete self.rollPriceReference;
 
         if (block.timestamp >= (_openingDate - ITAYOSE_PERIOD)) {
             isReady = true;
@@ -120,7 +143,7 @@ library OrderBookLib {
 
     function getBlockUnitPriceHistory(
         OrderBook storage self,
-        bool _isReadOnly
+        bool _includeCurrentBlock
     ) internal view returns (uint256[] memory prices, uint48 timestamp) {
         prices = _unpackBlockUnitPriceHistory(self.blockUnitPriceHistory);
 
@@ -128,8 +151,9 @@ library OrderBookLib {
         // In this case, the first history record is calculated from the current block total amount and total future value
         // along with the `getMarketUnitPrice` function logic.
         if (
-            (self.lastOrderTimestamp != block.timestamp || prices[0] == 0 || _isReadOnly) &&
-            self.isReliableBlock
+            (self.lastOrderTimestamp != block.timestamp ||
+                prices[0] == 0 ||
+                _includeCurrentBlock) && self.isReliableBlock
         ) {
             for (uint256 i = prices.length - 1; i > 0; i--) {
                 prices[i] = prices[i - 1];
@@ -166,15 +190,14 @@ library OrderBookLib {
 
     function getBlockUnitPriceAverage(
         OrderBook storage self,
-        uint256 maxCount,
-        bool _isReadOnly
+        uint256 maxCount
     ) internal view returns (uint256 unitPrice) {
         uint256[] memory unitPrices = _unpackBlockUnitPriceHistory(self.blockUnitPriceHistory);
         uint256 length = unitPrices.length;
         uint256 sum;
         uint256 count;
 
-        if ((self.lastOrderTimestamp != block.timestamp || _isReadOnly) && self.isReliableBlock) {
+        if (self.lastOrderTimestamp != block.timestamp && self.isReliableBlock) {
             sum = (self.blockTotalAmount * Constants.PRICE_DIGIT).div(self.blockTotalFutureValue);
             count = 1;
             maxCount--;
@@ -190,6 +213,66 @@ library OrderBookLib {
         }
 
         unitPrice = count > 0 ? sum.div(count) : 0;
+    }
+
+    function getValuationReference(
+        OrderBook storage self
+    ) internal view returns (uint256 unitPrice, uint48 observedAt) {
+        return
+            _getPriceReference(
+                self,
+                self.scaledValuationUnitPrice,
+                self.valuationObservedAt,
+                type(uint256).max
+            );
+    }
+
+    function getRollPriceReference(
+        OrderBook storage self
+    ) internal view returns (uint256 unitPrice, uint48 observedAt) {
+        // Read the packed fields together so the optimizer can reuse the slot load.
+        uint48 cutoff = self.rollCutoff;
+        uint48 valuationObservedAt = self.valuationObservedAt;
+        uint64 scaledValuationUnitPrice = self.scaledValuationUnitPrice;
+        if (cutoff == 0) return (0, 0);
+
+        if (valuationObservedAt >= cutoff) {
+            PriceReference storage snapshot = self.rollPriceReference;
+            uint64 snapshotScaledUnitPrice = snapshot.scaledUnitPrice;
+            uint48 snapshotObservedAt = snapshot.observedAt;
+            return (snapshotScaledUnitPrice / REFERENCE_PRICE_SCALE, snapshotObservedAt);
+        }
+        return _getPriceReference(self, scaledValuationUnitPrice, valuationObservedAt, cutoff);
+    }
+
+    function _getPriceReference(
+        OrderBook storage self,
+        uint64 _scaledUnitPrice,
+        uint48 _observedAt,
+        uint256 _cutoff
+    ) private view returns (uint256 unitPrice, uint48 observedAt) {
+        uint48 observationTimestamp = self.lastOrderTimestamp;
+
+        // The completed block is available before the next fill persists it.
+        if (
+            observationTimestamp > _observedAt &&
+            observationTimestamp < _cutoff &&
+            observationTimestamp < block.timestamp &&
+            self.isReliableBlock
+        ) {
+            uint256 observedUnitPrice = (self.blockTotalAmount * Constants.PRICE_DIGIT).div(
+                self.blockTotalFutureValue
+            );
+            _scaledUnitPrice = _advancePriceReference({
+                _previousScaledUnitPrice: _scaledUnitPrice,
+                _previousObservedAt: _observedAt,
+                _newBlockUnitPrice: observedUnitPrice,
+                _newObservedAt: observationTimestamp
+            });
+            _observedAt = observationTimestamp;
+        }
+
+        return (_scaledUnitPrice / REFERENCE_PRICE_SCALE, _observedAt);
     }
 
     function getLendOrderBook(
@@ -558,10 +641,42 @@ library OrderBookLib {
         }
     }
 
-    function setInitialBlockUnitPrice(OrderBook storage self, uint256 _unitPrice) internal {
+    /// @dev Records the market price at execution time and seeds the valuation reference at its observation time.
+    function setInitialUnitPrices(
+        OrderBook storage self,
+        uint256 _unitPrice,
+        uint48 _referenceObservedAt
+    ) internal {
         self.blockUnitPriceHistory = uint16(_unitPrice);
         self.lastBlockUnitPriceTimestamp = uint48(block.timestamp);
         self.lastOrderTimestamp = uint48(block.timestamp);
+
+        if (self.scaledValuationUnitPrice == 0) {
+            _storePriceReference(self, _unitPrice, _referenceObservedAt);
+        }
+    }
+
+    function migrateValuationReference(OrderBook storage self, uint48 _rollCutoff) internal {
+        if (self.valuationObservedAt != 0 || isMatured(self))
+            revert InvalidValuationReferenceSeed();
+        self.rollCutoff = _rollCutoff;
+
+        // Legacy history records when the price was written.
+        uint256 unitPrice = uint16(self.blockUnitPriceHistory);
+        uint48 observedAt = self.lastBlockUnitPriceTimestamp;
+        uint48 lastOrderTimestamp = self.lastOrderTimestamp;
+        if (lastOrderTimestamp < block.timestamp && self.isReliableBlock) {
+            unitPrice = (self.blockTotalAmount * Constants.PRICE_DIGIT).div(
+                self.blockTotalFutureValue
+            );
+            observedAt = lastOrderTimestamp;
+        } else if (observedAt == block.timestamp) {
+            // The old implementation can write history earlier in this block and leave
+            // valuationObservedAt at zero. Reject migration until a later block.
+            revert InvalidValuationReferenceSeed();
+        }
+
+        if (unitPrice != 0) _storePriceReference(self, unitPrice, observedAt);
     }
 
     function updateBlockUnitPriceHistory(
@@ -583,6 +698,7 @@ library OrderBookLib {
                     uint16(latestBlockUnitPrice) |
                     (self.blockUnitPriceHistory << 16);
                 self.lastBlockUnitPriceTimestamp = uint48(block.timestamp);
+                _storePriceReference(self, latestBlockUnitPrice, self.lastOrderTimestamp);
                 isUpdated = true;
             }
 
@@ -601,6 +717,54 @@ library OrderBookLib {
         ) {
             self.isReliableBlock = true;
         }
+    }
+
+    function _storePriceReference(
+        OrderBook storage self,
+        uint256 _observedUnitPrice,
+        uint48 _observedAt
+    ) private {
+        uint48 previousObservedAt = self.valuationObservedAt;
+        if (_observedAt <= previousObservedAt) return;
+
+        uint64 previousScaledUnitPrice = self.scaledValuationUnitPrice;
+        uint48 cutoff = self.rollCutoff;
+        // Keep the last observation before the scheduled roll, even if rotation happens later.
+        if (previousObservedAt != 0 && previousObservedAt < cutoff && _observedAt >= cutoff) {
+            self.rollPriceReference = PriceReference(previousScaledUnitPrice, previousObservedAt);
+        }
+
+        self.scaledValuationUnitPrice = _advancePriceReference({
+            _previousScaledUnitPrice: previousScaledUnitPrice,
+            _previousObservedAt: previousObservedAt,
+            _newBlockUnitPrice: _observedUnitPrice,
+            _newObservedAt: _observedAt
+        });
+        self.valuationObservedAt = _observedAt;
+    }
+
+    function _advancePriceReference(
+        uint64 _previousScaledUnitPrice,
+        uint48 _previousObservedAt,
+        uint256 _newBlockUnitPrice,
+        uint48 _newObservedAt
+    ) private pure returns (uint64) {
+        uint256 nextScaledUnitPrice = _newBlockUnitPrice * REFERENCE_PRICE_SCALE;
+
+        if (_previousScaledUnitPrice != 0) {
+            uint256 elapsed = _newObservedAt - _previousObservedAt;
+            if (elapsed > REFERENCE_PRICE_MAX_ELAPSED) elapsed = REFERENCE_PRICE_MAX_ELAPSED;
+
+            uint256 maxMove = (REFERENCE_PRICE_POINTS_PER_HOUR * REFERENCE_PRICE_SCALE * elapsed) /
+                1 hours;
+            if (nextScaledUnitPrice > _previousScaledUnitPrice + maxMove) {
+                nextScaledUnitPrice = _previousScaledUnitPrice + maxMove;
+            } else if (_previousScaledUnitPrice > nextScaledUnitPrice + maxMove) {
+                nextScaledUnitPrice = _previousScaledUnitPrice - maxMove;
+            }
+        }
+
+        return uint64(nextScaledUnitPrice);
     }
 
     function removeOrder(
@@ -691,7 +855,7 @@ library OrderBookLib {
         bool isLend = _side == ProtocolTypes.Side.LEND;
         uint256 cbThresholdUnitPrice;
         uint256 bestUnitPrice;
-        uint256 blockUnitPriceAverage = getBlockUnitPriceAverage(self, 3, _isReadOnly);
+        uint256 blockUnitPriceAverage = getBlockUnitPriceAverage(self, 3);
 
         if (isLend) {
             bestUnitPrice = self.borrowOrders[self.maturity].first();
@@ -708,6 +872,15 @@ library OrderBookLib {
         }
 
         orderExists = bestUnitPrice != 0;
+
+        // Estimates report no fill when a market order has no execution reference price.
+        if (_unitPrice == 0 && blockUnitPriceAverage == 0) {
+            if (_isReadOnly) {
+                return (false, 0, true, orderExists);
+            } else {
+                revert MarketOrderNotAllowed();
+            }
+        }
 
         if (
             _unitPrice == 0 ||

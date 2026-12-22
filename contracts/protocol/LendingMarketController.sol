@@ -643,6 +643,13 @@ contract LendingMarketController is
         LendingMarketOperationLogic.createOrderBook(_ccy, _openingDate, _preOpeningDate);
     }
 
+    /// @notice Migrates valuation references for the active books of an upgraded market.
+    /// @dev Pause before upgrading and migrate in a later block. Skip books that have matured.
+    ///      Remove this entry point and its migration-only helpers once all existing markets have been migrated.
+    function migrateValuationReferences(bytes32 _ccy) external override ifActive onlyOwner {
+        LendingMarketOperationLogic.migrateValuationReferences(_ccy);
+    }
+
     /**
      * @notice Executes an order. Takes orders if the order is matched,
      * and places new order if not match it.

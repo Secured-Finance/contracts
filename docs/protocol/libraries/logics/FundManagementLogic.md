@@ -14,6 +14,16 @@ uint256 BASE_MIN_DEBT_UNIT_PRICE
 uint256 MAX_EXPOSURE_CURRENCIES
 ```
 
+### PriceMode
+
+```solidity
+enum PriceMode {
+  Market,
+  Reference,
+  Conservative
+}
+```
+
 ### NotRedemptionPeriod
 
 ```solidity
@@ -108,10 +118,11 @@ struct CalculateActualFundsVars {
   uint8 defaultOrderBookId;
   uint256[] maturities;
   int256 presentValueOfDefaultMarket;
+  int256 futureValueOfDefaultMarket;
   contract ILendingMarket market;
   contract IFutureValueVault futureValueVault;
   uint256 minDebtUnitPrice;
-  bool useConservativePrice;
+  enum FundManagementLogic.PriceMode priceMode;
 }
 ```
 
@@ -238,6 +249,12 @@ function executeEmergencySettlement(address _user) external
 function getActualFunds(bytes32 _ccy, uint256 _maturity, address _user, uint256 _minDebtUnitPrice, bool _useConservativePrice) public view returns (struct FundManagementLogic.ActualFunds actualFunds)
 ```
 
+### _getActualFunds
+
+```solidity
+function _getActualFunds(bytes32 _ccy, uint256 _maturity, address _user, uint256 _minDebtUnitPrice, enum FundManagementLogic.PriceMode _priceMode) private view returns (struct FundManagementLogic.ActualFunds actualFunds)
+```
+
 ### getCurrentMinDebtUnitPrice
 
 ```solidity
@@ -310,11 +327,15 @@ function _getNetPositionFunds(bytes32 _ccy, address _user, struct FundManagement
 function _calculatePVFromFVForTotalFunds(bytes32 _ccy, struct FundManagementLogic.CalculateActualFundsVars vars, uint256 _fromMaturity, int256 _fromFutureValue) internal view returns (int256 presentValue)
 ```
 
-### calculatePVFromFV
+### calculatePVFromFVAtReferencePrice
 
 ```solidity
-function calculatePVFromFV(bytes32 _ccy, uint256 _maturity, int256 _futureValue) public view returns (int256 presentValue)
+function calculatePVFromFVAtReferencePrice(bytes32 _ccy, uint256 _maturity, int256 _futureValue) public view returns (int256 presentValue)
 ```
+
+Converts FV to PV using the valuation reference for the given maturity.
+
+_Uses the market unit price if the reference is unset, and par if both are unavailable._
 
 ### calculateFVFromPV
 
@@ -380,14 +401,20 @@ function _resetFundsPerMaturity(bytes32 _ccy, uint256 _maturity, address _user, 
 function getUnitPriceForValuation(contract ILendingMarket _market, bool _useConservativePrice, uint8 _orderBookId, bool _isLend) public view returns (uint256)
 ```
 
-Selects the standard price, or the adverse price for a lending or borrowing position.
+Selects the valuation reference, or the adverse price for a lending or borrowing position.
 
 _Returns zero if neither price exists; callers retain their own unpriced-book fallback._
 
-### _calculatePVFromFV
+### _getUnitPrice
 
 ```solidity
-function _calculatePVFromFV(contract ILendingMarket _market, uint8 _orderBookId, int256 _futureValue) internal view returns (int256 presentValue)
+function _getUnitPrice(contract ILendingMarket _market, enum FundManagementLogic.PriceMode _priceMode, uint8 _orderBookId, bool _isLend) private view returns (uint256)
+```
+
+### _getReferenceUnitPrice
+
+```solidity
+function _getReferenceUnitPrice(contract ILendingMarket _market, uint8 _orderBookId) private view returns (uint256 unitPrice)
 ```
 
 ### _calculatePVFromFV

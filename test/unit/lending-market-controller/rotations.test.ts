@@ -24,6 +24,25 @@ import { deployContracts } from './utils';
 
 const BP = ethers.BigNumber.from(PRICE_DIGIT);
 
+const convertUnitPrice = (
+  unitPrice: BigNumber,
+  sourceDuration: BigNumber,
+  destinationDuration: BigNumber,
+) => {
+  const priceTimesDuration = unitPrice.mul(sourceDuration);
+  return BP.mul(priceTimesDuration).div(
+    BP.sub(unitPrice).mul(destinationDuration).add(priceTimesDuration),
+  );
+};
+
+const convertToRollTime = (
+  unitPrice: BigNumber,
+  observedAt: number,
+  maturity: BigNumber,
+  rollTime: BigNumber,
+) =>
+  convertUnitPrice(unitPrice, maturity.sub(observedAt), maturity.sub(rollTime));
+
 describe('LendingMarketController - Rotations', () => {
   let mockCurrencyController: MockContract;
   let mockTokenVault: MockContract;
@@ -134,6 +153,119 @@ describe('LendingMarketController - Rotations', () => {
   describe('General order books', async () => {
     beforeEach(async () => {
       await initializeCurrency(targetCurrency);
+    });
+
+    it('seeds only the priced books during an owner-authorized migration', async () => {
+      const market = await lendingMarketControllerProxy
+        .getLendingMarket(targetCurrency)
+        .then((address) => ethers.getContractAt('LendingMarket', address));
+      const [firstBook, secondBook] =
+        await lendingMarketControllerProxy.getOrderBookIds(targetCurrency);
+      for (const [signer, side] of [
+        [alice, Side.LEND],
+        [bob, Side.BORROW],
+      ] as const) {
+        await lendingMarketControllerProxy
+          .connect(signer)
+          .executeOrder(
+            targetCurrency,
+            maturities[0],
+            side,
+            '100000000000000000',
+            '9600',
+          );
+      }
+      const observedAt = await market.getLastOrderTimestamp(firstBook);
+
+      await expect(
+        lendingMarketControllerProxy.migrateValuationReferences(targetCurrency),
+      ).to.be.revertedWith('Pausable: not paused');
+      await lendingMarketControllerProxy.pauseLendingMarket(targetCurrency);
+
+      await expect(
+        lendingMarketControllerProxy
+          .connect(alice)
+          .migrateValuationReferences(targetCurrency),
+      ).to.be.reverted;
+      await lendingMarketControllerProxy.migrateValuationReferences(
+        targetCurrency,
+      );
+
+      expect(await market.getValuationReference(firstBook)).to.deep.equal([
+        BigNumber.from(9600),
+        observedAt,
+      ]);
+      expect(await market.getRollPriceReference(firstBook)).to.deep.equal([
+        BigNumber.from(0),
+        0,
+      ]);
+      expect(await market.getValuationReference(secondBook)).to.deep.equal([
+        BigNumber.from(0),
+        0,
+      ]);
+      await expect(
+        lendingMarketControllerProxy.migrateValuationReferences(targetCurrency),
+      ).to.be.reverted;
+    });
+
+    it('skips matured books and uses the last matured book as the next roll cutoff', async () => {
+      const market = await lendingMarketControllerProxy
+        .getLendingMarket(targetCurrency)
+        .then((address) => ethers.getContractAt('LendingMarket', address));
+      const [, , activeBook] =
+        await lendingMarketControllerProxy.getOrderBookIds(targetCurrency);
+
+      const fillActiveBook = async (price: number) => {
+        await lendingMarketControllerProxy
+          .connect(alice)
+          .executeOrder(
+            targetCurrency,
+            maturities[2],
+            Side.LEND,
+            '100000000000000000',
+            price,
+          );
+        await lendingMarketControllerProxy
+          .connect(bob)
+          .executeOrder(
+            targetCurrency,
+            maturities[2],
+            Side.BORROW,
+            '100000000000000000',
+            price,
+          );
+      };
+
+      // The first observation is after one maturity and before the next.
+      await time.increaseTo(maturities[1].sub(3600).toString());
+      await fillActiveBook(9600);
+      const observedAt = await market.getLastOrderTimestamp(activeBook);
+
+      await lendingMarketControllerProxy.pauseLendingMarket(targetCurrency);
+      await time.increaseTo(maturities[1].toString());
+      await lendingMarketControllerProxy.migrateValuationReferences(
+        targetCurrency,
+      );
+
+      expect(
+        await lendingMarketControllerProxy.getMaturities(targetCurrency),
+      ).to.deep.equal(maturities);
+      expect(await market.getRollPriceReference(activeBook)).to.deep.equal([
+        BigNumber.from(9600),
+        observedAt,
+      ]);
+
+      await lendingMarketControllerProxy.unpauseLendingMarket(targetCurrency);
+      await time.increaseTo(maturities[1].add(3600).toString());
+      await fillActiveBook(9700);
+      await ethers.provider.send('evm_mine', []);
+      expect(
+        (await market.getValuationReference(activeBook)).unitPrice,
+      ).to.equal(9650);
+      expect(await market.getRollPriceReference(activeBook)).to.deep.equal([
+        BigNumber.from(9600),
+        observedAt,
+      ]);
     });
 
     it('Rotate markets multiple times under condition without lending position', async () => {
@@ -438,7 +570,7 @@ describe('LendingMarketController - Rotations', () => {
       expect(autoRollLog.unitPrice).to.equal('9500');
     });
 
-    it('Rotate markets using the unit price average(multiple orders) during the observation period', async () => {
+    it('bounds the observation-period average at the scheduled cutoff even if rotation is delayed', async () => {
       await lendingMarketControllerProxy
         .connect(alice)
         .executeOrder(
@@ -501,6 +633,51 @@ describe('LendingMarketController - Rotations', () => {
 
       await time.increaseTo(maturities[0].toString());
 
+      const market = await lendingMarketControllerProxy
+        .getLendingMarket(targetCurrency)
+        .then((address) => ethers.getContractAt('LendingMarket', address));
+      const destinationOrderBookId =
+        await lendingMarketControllerProxy.getOrderBookId(
+          targetCurrency,
+          maturities[1],
+        );
+      const cutoffReference = await market.getRollPriceReference(
+        destinationOrderBookId,
+      );
+      const referenceAtRoll = convertToRollTime(
+        cutoffReference.unitPrice,
+        cutoffReference.observedAt,
+        maturities[1],
+        maturities[0],
+      );
+      const expectedRollPrice = referenceAtRoll.add(100);
+      expect(expectedRollPrice).to.be.lt(9661);
+
+      const fillAfterCutoff = async () => {
+        for (const [signer, side] of [
+          [carol, Side.LEND],
+          [dave, Side.BORROW],
+        ] as const) {
+          await lendingMarketControllerProxy
+            .connect(signer)
+            .executeOrder(
+              targetCurrency,
+              maturities[1],
+              side,
+              '100000000000000000',
+              '9800',
+            );
+        }
+      };
+      await fillAfterCutoff();
+      await fillAfterCutoff();
+      expect(
+        (await market.getValuationReference(destinationOrderBookId)).observedAt,
+      ).to.be.gt(maturities[0]);
+      expect(
+        await market.getRollPriceReference(destinationOrderBookId),
+      ).to.deep.equal(cutoffReference);
+
       const [aliceFVBefore, bobFVBefore] = await Promise.all(
         [alice, bob].map(async ({ address }) =>
           lendingMarketControllerProxy
@@ -523,7 +700,7 @@ describe('LendingMarketController - Rotations', () => {
       );
 
       expect(autoRollLogAfter.prev).to.equal(maturities[0]);
-      expect(autoRollLogAfter.unitPrice).to.equal('9661');
+      expect(autoRollLogAfter.unitPrice).to.equal(expectedRollPrice);
 
       const [aliceFVAfter, bobFVAfter] = await Promise.all(
         [alice, bob].map(async ({ address }) =>
@@ -541,7 +718,7 @@ describe('LendingMarketController - Rotations', () => {
           calculateAutoRolledLendingCompoundFactor(
             autoRollLogBefore.lendingCompoundFactor,
             maturities[1].sub(maturities[0]),
-            9661,
+            expectedRollPrice.toNumber(),
           ),
           gvDecimals,
         ),
@@ -554,7 +731,7 @@ describe('LendingMarketController - Rotations', () => {
           calculateAutoRolledBorrowingCompoundFactor(
             autoRollLogBefore.borrowingCompoundFactor,
             maturities[1].sub(maturities[0]),
-            9661,
+            expectedRollPrice.toNumber(),
           ),
           gvDecimals,
         ),
@@ -622,7 +799,152 @@ describe('LendingMarketController - Rotations', () => {
       expect(autoRollLog.unitPrice.sub(estimatedUnitPrice.abs())).to.lte(1);
     });
 
-    it('Rotate markets using the past auto-roll price as an order is filled on dates too old', async () => {
+    it('bounds the first roll fallback using the book reference', async () => {
+      await time.increaseTo(maturities[0].sub(12 * 3600).toString());
+
+      for (const price of [9600, 9800]) {
+        for (const [signer, side] of [
+          [alice, Side.LEND],
+          [bob, Side.BORROW],
+        ] as const) {
+          await lendingMarketControllerProxy
+            .connect(signer)
+            .executeOrder(
+              targetCurrency,
+              maturities[1],
+              side,
+              '100000000000000000',
+              price,
+            );
+        }
+      }
+
+      const market = await lendingMarketControllerProxy
+        .getLendingMarket(targetCurrency)
+        .then((address) => ethers.getContractAt('LendingMarket', address));
+      const orderBookId = await lendingMarketControllerProxy.getOrderBookId(
+        targetCurrency,
+        maturities[1],
+      );
+      const { unitPrices, timestamp } = await market.getBlockUnitPriceHistory(
+        orderBookId,
+      );
+      expect(unitPrices[0]).to.equal(9800);
+
+      await time.increaseTo(maturities[0].toString());
+
+      const reference = await market.getRollPriceReference(orderBookId);
+      const referenceAtRoll = convertToRollTime(
+        reference.unitPrice,
+        reference.observedAt,
+        maturities[1],
+        maturities[0],
+      );
+      const expectedCandidate = convertToRollTime(
+        unitPrices[0],
+        timestamp,
+        maturities[1],
+        maturities[0],
+      );
+      const maximumRollPrice = referenceAtRoll.add(100);
+      expect(expectedCandidate).to.be.gt(maximumRollPrice);
+
+      await lendingMarketControllerProxy.rotateOrderBooks(targetCurrency);
+      const { unitPrice } = await genesisValueVaultProxy.getAutoRollLog(
+        targetCurrency,
+        maturities[1],
+      );
+      expect(unitPrice).to.equal(maximumRollPrice);
+    });
+
+    for (const [blockPrice, adjustment] of [
+      [9400, -100],
+      [9800, 100],
+    ]) {
+      it(`bounds the fallback block price ${blockPrice} using the previous roll price`, async () => {
+        await time.increaseTo(maturities[0].sub(6 * 3600).toString());
+
+        for (const [signer, side] of [
+          [alice, Side.LEND],
+          [bob, Side.BORROW],
+        ] as const) {
+          await lendingMarketControllerProxy
+            .connect(signer)
+            .executeOrder(
+              targetCurrency,
+              maturities[1],
+              side,
+              '100000000000000000',
+              9600,
+            );
+        }
+
+        await time.increaseTo(maturities[0].toString());
+        await lendingMarketControllerProxy.rotateOrderBooks(targetCurrency);
+
+        const previousRoll = await genesisValueVaultProxy.getAutoRollLog(
+          targetCurrency,
+          maturities[1],
+        );
+        const referenceAtRoll = convertUnitPrice(
+          previousRoll.unitPrice,
+          maturities[1].sub(previousRoll.prev),
+          maturities[2].sub(maturities[1]),
+        );
+        const expectedRollPrice = referenceAtRoll.add(adjustment);
+
+        await time.increaseTo(maturities[1].sub(12 * 3600).toString());
+
+        for (const [signer, side] of [
+          [alice, Side.LEND],
+          [bob, Side.BORROW],
+        ] as const) {
+          await lendingMarketControllerProxy
+            .connect(signer)
+            .executeOrder(
+              targetCurrency,
+              maturities[2],
+              side,
+              '100000000000000000',
+              blockPrice,
+            );
+        }
+
+        const market = await lendingMarketControllerProxy
+          .getLendingMarket(targetCurrency)
+          .then((address) => ethers.getContractAt('LendingMarket', address));
+        const orderBookId = await lendingMarketControllerProxy.getOrderBookId(
+          targetCurrency,
+          maturities[2],
+        );
+        const { unitPrices, timestamp } = await market.getBlockUnitPriceHistory(
+          orderBookId,
+        );
+        expect(unitPrices[0]).to.equal(blockPrice);
+        const fallbackCandidate = convertToRollTime(
+          unitPrices[0],
+          timestamp,
+          maturities[2],
+          maturities[1],
+        );
+        if (adjustment < 0) {
+          expect(fallbackCandidate).to.be.lt(expectedRollPrice);
+        } else {
+          expect(fallbackCandidate).to.be.gt(expectedRollPrice);
+        }
+
+        await time.increaseTo(maturities[1].toString());
+        await lendingMarketControllerProxy.rotateOrderBooks(targetCurrency);
+
+        const { unitPrice } = await genesisValueVaultProxy.getAutoRollLog(
+          targetCurrency,
+          maturities[2],
+        );
+        expect(unitPrice).to.equal(expectedRollPrice);
+      });
+    }
+
+    it('reuses the previous roll price when the last fill is too old', async () => {
       // Move to 6 hours (21600 sec) before maturity.
       await time.increaseTo(maturities[0].sub('21600').toString());
 
@@ -670,6 +992,29 @@ describe('LendingMarketController - Rotations', () => {
 
       await time.increaseTo(maturities[1].toString());
 
+      const market = await lendingMarketControllerProxy
+        .getLendingMarket(targetCurrency)
+        .then((address) => ethers.getContractAt('LendingMarket', address));
+      const destinationOrderBookId =
+        await lendingMarketControllerProxy.getOrderBookId(
+          targetCurrency,
+          maturities[2],
+        );
+      const reference = await market.getRollPriceReference(
+        destinationOrderBookId,
+      );
+      const minimumRollPrice = convertToRollTime(
+        reference.unitPrice,
+        reference.observedAt,
+        maturities[2],
+        maturities[1],
+      ).sub(100);
+      const previousRoll = await genesisValueVaultProxy.getAutoRollLog(
+        targetCurrency,
+        maturities[1],
+      );
+      expect(minimumRollPrice).to.be.gt(previousRoll.unitPrice);
+
       await expect(
         lendingMarketControllerProxy.rotateOrderBooks(targetCurrency),
       ).to.emit(lendingMarketOperationLogic, 'OrderBooksRotated');
@@ -680,7 +1025,7 @@ describe('LendingMarketController - Rotations', () => {
       );
 
       expect(autoRollLog.prev).to.equal(maturities[1]);
-      expect(autoRollLog.unitPrice).to.equal('9600');
+      expect(autoRollLog.unitPrice).to.equal(previousRoll.unitPrice);
     });
 
     it('Rotate markets using the past auto-roll price as no orders are filled', async () => {
@@ -725,9 +1070,18 @@ describe('LendingMarketController - Rotations', () => {
         await lendingMarket.getLiveUnitPrice(destinationOrderBookId),
       ).to.equal(0);
 
-      await expect(
-        lendingMarketControllerProxy.rotateOrderBooks(targetCurrency),
-      ).to.emit(lendingMarketOperationLogic, 'OrderBooksRotated');
+      const tx = await lendingMarketControllerProxy.rotateOrderBooks(
+        targetCurrency,
+      );
+      await expect(tx).to.emit(
+        lendingMarketOperationLogic,
+        'OrderBooksRotated',
+      );
+      const { timestamp: rotationTimestamp } = await ethers.provider.getBlock(
+        (
+          await tx.wait()
+        ).blockNumber,
+      );
 
       const autoRollLog = await genesisValueVaultProxy.getAutoRollLog(
         targetCurrency,
@@ -739,6 +1093,16 @@ describe('LendingMarketController - Rotations', () => {
       expect(
         await lendingMarket.getLiveUnitPrice(destinationOrderBookId),
       ).to.equal(autoRollLog.unitPrice);
+      const reference = await lendingMarket.getValuationReference(
+        destinationOrderBookId,
+      );
+      expect(reference.unitPrice).to.equal(autoRollLog.unitPrice);
+      expect(reference.observedAt).to.equal(maturities[1]);
+      expect(rotationTimestamp).to.be.gt(reference.observedAt);
+      expect(
+        (await lendingMarket.getBlockUnitPriceHistory(destinationOrderBookId))
+          .timestamp,
+      ).to.equal(rotationTimestamp);
     });
 
     it('Rotate markets including one market that has orders adjusted by with the residual amount.', async () => {
@@ -776,7 +1140,7 @@ describe('LendingMarketController - Rotations', () => {
           maturities[0],
           Side.BORROW,
           '3333333333',
-          '0',
+          '9500',
         );
 
       // Move to 6 hours (21600 sec) before maturity.

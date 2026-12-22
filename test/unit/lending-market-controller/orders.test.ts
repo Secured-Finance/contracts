@@ -59,6 +59,23 @@ describe('LendingMarketController - Orders', () => {
     return signer;
   };
 
+  // Fills a small amount with limit orders and mines a block,
+  // so that the order book has a reference price for market orders.
+  const establishReferencePrice = async (
+    maturity: BigNumber,
+    unitPrice: string,
+  ) => {
+    const [lender, borrower] = [getUser(), getUser()];
+    const amount = '10000000000000000';
+    await lendingMarketControllerProxy
+      .connect(lender)
+      .executeOrder(targetCurrency, maturity, Side.LEND, amount, unitPrice);
+    await lendingMarketControllerProxy
+      .connect(borrower)
+      .executeOrder(targetCurrency, maturity, Side.BORROW, amount, unitPrice);
+    await ethers.provider.send('evm_mine', []);
+  };
+
   const initialize = async () => {
     [owner, alice, bob, carol, dave, ellen, ...signers] =
       await ethers.getSigners();
@@ -1262,7 +1279,7 @@ describe('LendingMarketController - Orders', () => {
           maturities[0],
           Side.BORROW,
           '50000000000000001',
-          '0',
+          '9881',
         );
 
       const { activeOrders, inactiveOrders } = await lendingMarketReader[
@@ -1405,8 +1422,15 @@ describe('LendingMarketController - Orders', () => {
       expect(completedBlockPositions[0].futureValue).to.equal(
         expectedFutureValue,
       );
+      const { unitPrice } = await lendingMarket.getValuationReference(
+        orderBookIds[0],
+      );
+      expect(await lendingMarket.getMarketUnitPrice(orderBookIds[0])).to.equal(
+        9500,
+      );
+      expect(unitPrice).to.be.lt(9500);
       expect(completedBlockPositions[0].presentValue).to.equal(
-        calculatePresentValue(expectedFutureValue, '9500'),
+        calculatePresentValue(expectedFutureValue, unitPrice),
       );
     });
 
@@ -1660,7 +1684,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[0],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9900',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -1694,7 +1718,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[1],
             Side.LEND,
             '50000000000000000',
-            '0',
+            '9600',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -1728,7 +1752,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[2],
             Side.BORROW,
             '80000000000000000',
-            '0',
+            '8900',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -1956,7 +1980,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[0],
             Side.BORROW,
             '150000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2072,7 +2096,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[0],
             Side.BORROW,
             '150000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2129,7 +2153,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[0],
             Side.LEND,
             '150000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2188,7 +2212,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[0],
             Side.BORROW,
             '150000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2286,7 +2310,7 @@ describe('LendingMarketController - Orders', () => {
             maturities[0],
             Side.BORROW,
             '150000000000000000',
-            '0',
+            '9500',
           ),
       ).to.emit(fundManagementLogic, 'OrderFilled');
 
@@ -2741,7 +2765,9 @@ describe('LendingMarketController - Orders', () => {
         ).to.emit(fundManagementLogic, 'OrderFilled');
       });
 
-      it('Fill multiple lending order at different rates with limit rate', async () => {
+      it('Fill multiple lending order at different rates with a market order', async () => {
+        // Market orders need a reference price, so establish one with a small fill first.
+        await establishReferencePrice(maturities[0], '9700');
         await lendingMarketControllerProxy
           .connect(alice)
           .executeOrder(
@@ -2774,7 +2800,9 @@ describe('LendingMarketController - Orders', () => {
         ).to.emit(fundManagementLogic, 'OrderFilled');
       });
 
-      it('Fill multiple borrowing order at different rates with limit rate', async () => {
+      it('Fill multiple borrowing order at different rates with a market order', async () => {
+        // Market orders need a reference price, so establish one with a small fill first.
+        await establishReferencePrice(maturities[0], '9700');
         await lendingMarketControllerProxy
           .connect(alice)
           .executeOrder(
@@ -3045,7 +3073,7 @@ describe('LendingMarketController - Orders', () => {
     });
 
     describe('Market Order', async () => {
-      it('Fail to place a borrow market order', async () => {
+      it('Fail to place a borrow market order without a reference price', async () => {
         await expect(
           lendingMarketControllerProxy
             .connect(alice)
@@ -3056,10 +3084,10 @@ describe('LendingMarketController - Orders', () => {
               '10000000000000000',
               '0',
             ),
-        ).to.be.revertedWith('EmptyOrderBook');
+        ).to.be.revertedWith('MarketOrderNotAllowed');
       });
 
-      it('Fail to place a lend market order', async () => {
+      it('Fail to place a lend market order without a reference price', async () => {
         await expect(
           lendingMarketControllerProxy
             .connect(alice)
@@ -3070,6 +3098,46 @@ describe('LendingMarketController - Orders', () => {
               '10000000000000000',
               '0',
               { value: '1000000000000000' },
+            ),
+        ).to.be.revertedWith('MarketOrderNotAllowed');
+      });
+
+      it('Fail to place a market order on an empty side of the order book', async () => {
+        const { referenceUnitPrice } =
+          await lendingMarketControllerProxy.getOrderUnitPriceRange(
+            targetCurrency,
+            maturities[0],
+          );
+
+        // Establish a reference price with limit orders.
+        await lendingMarketControllerProxy
+          .connect(alice)
+          .executeOrder(
+            targetCurrency,
+            maturities[0],
+            Side.LEND,
+            '10000000000000000',
+            referenceUnitPrice,
+          );
+        await lendingMarketControllerProxy
+          .connect(bob)
+          .executeOrder(
+            targetCurrency,
+            maturities[0],
+            Side.BORROW,
+            '10000000000000000',
+            referenceUnitPrice,
+          );
+
+        await expect(
+          lendingMarketControllerProxy
+            .connect(carol)
+            .executeOrder(
+              targetCurrency,
+              maturities[0],
+              Side.BORROW,
+              '10000000000000000',
+              '0',
             ),
         ).to.be.revertedWith('EmptyOrderBook');
       });

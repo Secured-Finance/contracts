@@ -303,7 +303,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       const estimatedAmount = calculateFutureValue(value, 9500);
       const withdrawableAmount =
@@ -366,7 +372,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[0],
           Side.BORROW,
           lendAmount,
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -386,7 +392,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[1],
           Side.LEND,
           borrowAmount,
-          '0',
+          '9500',
         );
 
       const withdrawableAmount =
@@ -453,7 +459,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[0],
           Side.BORROW,
           lendAmount,
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -473,7 +479,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[1],
           Side.LEND,
           borrowAmount,
-          '0',
+          '9500',
         );
 
       const withdrawableAmount =
@@ -550,7 +556,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[0],
           Side.BORROW,
           value.mul(2),
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -570,7 +576,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[1],
           Side.LEND,
           value.mul(PCT_DIGIT).div(HAIRCUT).div(2),
-          '0',
+          '9500',
         );
 
       const withdrawableAmount =
@@ -659,7 +665,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[0],
           Side.BORROW,
           value.mul(2),
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -679,7 +685,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[1],
           Side.LEND,
           value.mul(PCT_DIGIT).div(HAIRCUT).div(2),
-          '0',
+          '9500',
         );
 
       const withdrawableAmount =
@@ -735,7 +741,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       const withdrawableAmountBefore =
         await lendingMarketControllerProxy.getWithdrawableZCTokenAmount(
@@ -820,7 +832,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[0],
           Side.BORROW,
           lendAmount,
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -840,7 +852,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[2],
           Side.LEND,
           borrowAmount,
-          '0',
+          '9500',
         );
 
       await time.increaseTo(maturities[0].toString());
@@ -939,7 +951,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[0],
           Side.BORROW,
           value.mul(2),
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -959,7 +971,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[1],
           Side.BORROW,
           value.mul(1),
-          '0',
+          '9500',
         );
 
       await lendingMarketControllerProxy
@@ -979,7 +991,7 @@ describe('LendingMarketController - Tokenization', () => {
           maturities[2],
           Side.LEND,
           value.mul(PCT_DIGIT).div(HAIRCUT).div(2),
-          '0',
+          '9500',
         );
 
       await time.increaseTo(maturities[0].toString());
@@ -1026,7 +1038,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       const withdrawableAmount =
         await lendingMarketControllerProxy.getWithdrawableZCTokenAmount(
@@ -1067,7 +1085,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       await time.increaseTo(maturities[0].toString());
       await expect(
@@ -1113,7 +1137,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       const withdrawableAmount =
         await lendingMarketControllerProxy.getWithdrawableZCTokenAmount(
@@ -1165,7 +1195,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       const expectedAmount = calculateFutureValue(value, 9500);
       // Request more than withdrawable
@@ -1206,7 +1242,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       const withdrawableAmount =
         await lendingMarketControllerProxy.getWithdrawableZCTokenAmount(
@@ -1248,7 +1290,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       await time.increaseTo(maturities[0].toString());
       await expect(
@@ -1310,7 +1358,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       await time.increaseTo(maturities[0].toString());
       await expect(
@@ -1359,7 +1413,13 @@ describe('LendingMarketController - Tokenization', () => {
 
       await lendingMarketControllerProxy
         .connect(bob)
-        .executeOrder(targetCurrency, maturities[0], Side.BORROW, value, '0');
+        .executeOrder(
+          targetCurrency,
+          maturities[0],
+          Side.BORROW,
+          value,
+          '9500',
+        );
 
       await time.increaseTo(maturities[0].toString());
       await expect(
